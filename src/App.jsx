@@ -138,6 +138,14 @@ const initialEvents = [
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const slots = ['09:00', '10:15', '11:30', '12:30', '14:00', '15:15'];
 const CLASSROOM_OPTIONS = ['Block A · 204', 'Block B · 105', 'Lab · 02', 'Block A · 102', 'Lab · 01', 'Block B · 202'];
+const CLASSROOM_META = {
+  'Block A · 204': { capacity: 60, isLab: false },
+  'Block B · 202': { capacity: 55, isLab: false },
+  'Block B · 105': { capacity: 45, isLab: false },
+  'Block A · 102': { capacity: 35, isLab: false },
+  'Lab · 02': { capacity: 30, isLab: true },
+  'Lab · 01': { capacity: 28, isLab: true }
+};
 const COLOR_OPTIONS = [
   { value: 'violet', label: 'Violet' },
   { value: 'blue', label: 'Blue' },
@@ -155,6 +163,216 @@ function toMinutes(hhmm) {
   const parts = String(hhmm || '').split(':').map(Number);
   if (parts.length !== 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return NaN;
   return parts[0] * 60 + parts[1];
+}
+
+function formatMinutesToHHMM(totalMin) {
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function getCompatibleRooms(originalRoom) {
+  const origMeta = CLASSROOM_META[originalRoom] || { capacity: 30, isLab: false };
+  return CLASSROOM_OPTIONS
+    .filter(r => r !== originalRoom)
+    .sort((a, b) => {
+      const ma = CLASSROOM_META[a] || { capacity: 30, isLab: false };
+      const mb = CLASSROOM_META[b] || { capacity: 30, isLab: false };
+      const aScore = (ma.isLab === origMeta.isLab ? 100 : 0) + (ma.capacity >= origMeta.capacity ? 50 : 0) + ma.capacity;
+      const bScore = (mb.isLab === origMeta.isLab ? 100 : 0) + (mb.capacity >= origMeta.capacity ? 50 : 0) + mb.capacity;
+      return bScore - aScore;
+    });
+}
+
+function isCandidateSlotFree(candidate, workingEvents, excludeId) {
+  const candStart = toMinutes(candidate.start);
+  const candEnd = toMinutes(candidate.end);
+  if (Number.isNaN(candStart) || Number.isNaN(candEnd) || candStart >= candEnd) return false;
+
+  const candRoom = String(candidate.room || '').trim().toLowerCase();
+  const candFaculty = String(candidate.faculty || '').trim().toLowerCase();
+  const candBatch = String(candidate.batch || '').trim().toLowerCase();
+
+  for (const other of workingEvents) {
+    if (other.id === excludeId) continue;
+    if (other.day !== candidate.day) continue;
+    const oStart = toMinutes(other.start);
+    const oEnd = toMinutes(other.end);
+    if (!(candStart < oEnd && oStart < candEnd)) continue;
+
+    if (String(other.room || '').trim().toLowerCase() === candRoom) return false;
+    if (String(other.faculty || '').trim().toLowerCase() === candFaculty) return false;
+    if (candBatch && String(other.batch || '').trim().toLowerCase() === candBatch) return false;
+  }
+  return true;
+}
+
+function planAutomaticConflictResolution(allEvents, actorUser) {
+  if (!actorUser || (actorUser.role !== 'Admin' && actorUser.role !== 'Faculty')) {
+    return { ok: false, error: 'Permission denied: only administrators or faculty can resolve timetable conflicts.' };
+  }
+
+  const initialConflicts = findConflicts(allEvents);
+  if (initialConflicts.length === 0) {
+    return {
+      ok: true,
+      changes: [],
+      nextEvents: allEvents.map(e => ({ ...e })),
+      initialConflictCount: 0,
+      remainingConflicts: [],
+      unresolvedReasons: []
+    };
+  }
+
+  const workingEvents = allEvents.map(e => ({ ...e }));
+  const originalSnapshot = new Map(allEvents.map(e => [e.id, { ...e }]));
+  const changeReasons = new Map();
+  const unmovableIds = new Set();
+
+  const canMoveEvent = (ev) => actorUser.role === 'Admin' || ev.faculty === actorUser.name;
+
+  for (let step = 0; step < workingEvents.length * 3; step += 1) {
+    const currentConflicts = findConflicts(workingEvents);
+    if (currentConflicts.length === 0) break;
+
+    let chosenEvent = null;
+    let relatedConflicts = [];
+
+    for (const conflict of currentConflicts) {
+      const candidates = [conflict.b, conflict.a].filter(ev => canMoveEvent(ev) && !unmovableIds.has(ev.id));
+      if (candidates.length > 0) {
+        chosenEvent = workingEvents.find(e => e.id === candidates[0].id) || null;
+        if (chosenEvent) {
+          relatedConflicts = currentConflicts.filter(c => c.eventIds.includes(chosenEvent.id));
+          break;
+        }
+      }
+    }
+
+    if (!chosenEvent) break;
+
+    const conflictTypes = Array.from(new Set(relatedConflicts.map(c => c.type)));
+    const hasFacultyOrSectionOverlap = relatedConflicts.some(
+      c => c.type === 'Faculty Conflict' || c.type === 'Section Conflict'
+    );
+
+    let resolvedCandidate = null;
+    let reason = '';
+
+    // 1. Pure Room Conflict -> keep day & time slot, move to compatible available classroom
+    if (!hasFacultyOrSectionOverlap) {
+      for (const altRoom of getCompatibleRooms(chosenEvent.room)) {
+        const candidate = { ...chosenEvent, room: altRoom };
+        if (isCandidateSlotFree(candidate, workingEvents, chosenEvent.id)) {
+          resolvedCandidate = candidate;
+          reason = `Room conflict at ${chosenEvent.day} ${chosenEvent.start}–${chosenEvent.end}; moved from ${chosenEvent.room} to available classroom ${altRoom}.`;
+          break;
+        }
+      }
+    }
+
+    // 2. Faculty / Section / Time Slot Conflict (or no free room at original time) -> find free slot same day first, then other days
+    if (!resolvedCandidate) {
+      const origStart = toMinutes(chosenEvent.start);
+      const origEnd = toMinutes(chosenEvent.end);
+      const duration = Math.max(30, (!Number.isNaN(origStart) && !Number.isNaN(origEnd) && origEnd > origStart) ? (origEnd - origStart) : 60);
+      const dayOrder = [chosenEvent.day, ...days.filter(d => d !== chosenEvent.day)];
+      const roomOrder = [chosenEvent.room, ...getCompatibleRooms(chosenEvent.room)];
+
+      outer:
+      for (const candDay of dayOrder) {
+        for (const slotStart of slots) {
+          const sMin = toMinutes(slotStart);
+          const eMin = sMin + duration;
+          // Respect lunch break (13:30-14:00) and college closing hour (17:00)
+          if (eMin > 17 * 60) continue;
+          if (sMin < 14 * 60 && eMin > 13 * 60 + 30) continue;
+
+          const candEnd = formatMinutesToHHMM(eMin);
+          if (candDay === chosenEvent.day && slotStart === chosenEvent.start && candEnd === chosenEvent.end) {
+            continue;
+          }
+
+          for (const candRoom of roomOrder) {
+            const candidate = {
+              ...chosenEvent,
+              day: candDay,
+              start: slotStart,
+              end: candEnd,
+              room: candRoom
+            };
+            if (isCandidateSlotFree(candidate, workingEvents, chosenEvent.id)) {
+              resolvedCandidate = candidate;
+              const orig = originalSnapshot.get(chosenEvent.id);
+              const movedDayLabel = candDay === orig.day ? 'same day' : candDay;
+              const roomNote = candRoom !== orig.room ? ` in ${candRoom}` : '';
+              reason = `${conflictTypes.join(' & ')} on ${orig.day} ${orig.start}–${orig.end}; moved to open slot (${movedDayLabel} ${slotStart}–${candEnd}${roomNote}).`;
+              break outer;
+            }
+          }
+        }
+      }
+    }
+
+    if (!resolvedCandidate) {
+      unmovableIds.add(chosenEvent.id);
+      continue;
+    }
+
+    const idx = workingEvents.findIndex(e => e.id === chosenEvent.id);
+    if (idx !== -1) {
+      workingEvents[idx] = resolvedCandidate;
+      changeReasons.set(chosenEvent.id, {
+        conflictTypes,
+        reason
+      });
+    }
+  }
+
+  const changes = [];
+  for (const [eventId, meta] of changeReasons.entries()) {
+    const orig = originalSnapshot.get(eventId);
+    const next = workingEvents.find(e => e.id === eventId);
+    if (!orig || !next) continue;
+    if (orig.day === next.day && orig.start === next.start && orig.end === next.end && orig.room === next.room) {
+      continue;
+    }
+    changes.push({
+      eventId,
+      subject: next.subject,
+      code: next.code,
+      faculty: next.faculty,
+      batch: next.batch,
+      conflictTypes: meta.conflictTypes,
+      original: { day: orig.day, start: orig.start, end: orig.end, room: orig.room },
+      suggested: { day: next.day, start: next.start, end: next.end, room: next.room },
+      reason: meta.reason
+    });
+  }
+
+  const remainingConflicts = findConflicts(workingEvents);
+  const unresolvedReasons = remainingConflicts.map(c => {
+    const involvesActor = actorUser.role === 'Admin' || c.a.faculty === actorUser.name || c.b.faculty === actorUser.name;
+    return {
+      id: c.id,
+      type: c.type,
+      subjects: c.subjects,
+      day: c.day,
+      timeSlot: c.timeSlot,
+      reason: involvesActor
+        ? 'No conflict-free time slot or compatible classroom is available within working hours.'
+        : `Requires Admin permission (involves ${c.facultyNames}).`
+    };
+  });
+
+  return {
+    ok: true,
+    changes,
+    nextEvents: workingEvents,
+    initialConflictCount: initialConflicts.length,
+    remainingConflicts,
+    unresolvedReasons
+  };
 }
 
 function validateClassEventChange(candidate, allEvents, actorUser, excludeId = null) {
@@ -1392,6 +1610,7 @@ function App() {
   const [showAdd, setShowAdd] = useState(false);
   const [classModal, setClassModal] = useState(null);
   const [timetableEditMode, setTimetableEditMode] = useState(false);
+  const [resolutionPreview, setResolutionPreview] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [toast, setToast] = useState('');
   const [dark, setDark] = useState(false);
@@ -1512,6 +1731,7 @@ function App() {
     setActive('Overview');
     setShowAdd(false);
     setClassModal(null);
+    setResolutionPreview(null);
     setConfirmDialog(null);
     setTimetableEditMode(false);
     setMobileOpen(false);
@@ -1936,6 +2156,74 @@ function App() {
   const openAddModal = () => {
     if (!requireAdminRole('manage records')) return;
     setShowAdd(true);
+  };
+
+  const openResolveConflictsModal = () => {
+    const verified = validateStoredSession(user);
+    if (!verified || (verified.role !== 'Admin' && verified.role !== 'Faculty')) {
+      notify('Permission denied: only administrators or faculty can resolve timetable conflicts.');
+      return;
+    }
+    const plan = planAutomaticConflictResolution(events, verified);
+    if (!plan.ok) {
+      notify(plan.error);
+      return;
+    }
+    if (plan.initialConflictCount === 0) {
+      notify('No timetable conflicts detected.');
+      return;
+    }
+    setResolutionPreview(plan);
+  };
+
+  const applyConflictResolution = () => {
+    const verified = validateStoredSession(user);
+    if (!verified || (verified.role !== 'Admin' && verified.role !== 'Faculty')) {
+      notify('Permission denied: only administrators or faculty can apply timetable resolutions.');
+      return;
+    }
+    if (!resolutionPreview || !resolutionPreview.changes.length) {
+      setResolutionPreview(null);
+      return;
+    }
+
+    // Re-run verification against current events & actor ownership before persisting
+    const verifiedPlan = planAutomaticConflictResolution(events, verified);
+    if (!verifiedPlan.ok) {
+      notify(verifiedPlan.error);
+      return;
+    }
+    if (verified.role === 'Faculty') {
+      const unauthorized = verifiedPlan.changes.some(ch => ch.faculty !== verified.name);
+      if (unauthorized) {
+        notify('Permission denied: faculty can only modify their own assigned classes.');
+        return;
+      }
+    }
+
+    persistEvents(verifiedPlan.nextEvents);
+    const remaining = findConflicts(verifiedPlan.nextEvents);
+    setResolutionPreview(null);
+    setActive('Timetable');
+
+    if (verifiedPlan.changes.length > 0) {
+      pushNotifications([
+        createNotificationRecord({
+          dedupeKey: `tt-resolve-${Date.now()}`,
+          type: 'timetable',
+          title: 'Timetable Conflicts Resolved',
+          description: `${verifiedPlan.changes.length} scheduled ${verifiedPlan.changes.length === 1 ? 'class was' : 'classes were'} adjusted automatically by ${verified.name}.`,
+          targetRoles: ['Student', 'Faculty', 'Admin'],
+          targetBatch: verifiedPlan.changes[0]?.batch || 'ECE-A'
+        })
+      ]);
+    }
+
+    if (remaining.length === 0) {
+      notify('All Conflicts Resolved Successfully!');
+    } else {
+      notify(`Applied ${verifiedPlan.changes.length} adjustment(s). ${remaining.length} unresolved conflict(s) still need manual review.`);
+    }
   };
 
   const saveAcademicTask = (draft) => {
@@ -2482,6 +2770,7 @@ function App() {
               generate={generate}
               onEditTimetable={openFacultyEditTimetable}
               onEditClass={openEditClassModal}
+              onResolveConflicts={openResolveConflictsModal}
             />
           )}
           {safeActive === 'Timetable' && (
@@ -2495,6 +2784,7 @@ function App() {
               onAdd={openAddClassModal}
               onEdit={openEditClassModal}
               onDelete={deleteClassEvent}
+              onResolveConflicts={openResolveConflictsModal}
             />
           )}
           {safeActive === 'Schedule builder' && isAdmin && (
@@ -2601,6 +2891,13 @@ function App() {
           onClose={() => setClassModal(null)}
           onSave={saveClassEvent}
           onDelete={deleteClassEvent}
+        />
+      )}
+      {resolutionPreview && (isAdmin || isFaculty) && (
+        <ConflictResolutionModal
+          plan={resolutionPreview}
+          onClose={() => setResolutionPreview(null)}
+          onApply={applyConflictResolution}
         />
       )}
       {confirmDialog && (
@@ -2917,9 +3214,10 @@ function PageHeading({ eyebrow, title, description, action }) {
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 
-function Overview({ user, events, conflicts = [], conflictingEventIds = new Set(), setActive, generate, onEditTimetable, onEditClass }) {
+function Overview({ user, events, conflicts = [], conflictingEventIds = new Set(), setActive, generate, onEditTimetable, onEditClass, onResolveConflicts }) {
   const isAdmin = user.role === 'Admin';
   const isFaculty = user.role === 'Faculty';
+  const canAutoResolve = isAdmin || isFaculty;
   const upcoming = events.slice(0, 4);
   const canEditEvent = (ev) => isAdmin || (isFaculty && ev?.faculty === user.name);
 
@@ -3012,10 +3310,22 @@ function Overview({ user, events, conflicts = [], conflictingEventIds = new Set(
             <h3>Timetable Conflicts</h3>
             <p>Automatic conflict scan across the saved timetable</p>
           </div>
-          <span className={`soft-badge ${conflicts.length ? 'warn' : 'good'}`}>
-            {conflicts.length ? <AlertTriangle size={13} /> : <CheckCircle2 size={13} />}
-            <b>{conflicts.length}</b> {conflicts.length === 1 ? 'conflict' : 'conflicts'}
-          </span>
+          <div className="conflict-head-actions">
+            <span className={`soft-badge ${conflicts.length ? 'warn' : 'good'}`}>
+              {conflicts.length ? <AlertTriangle size={13} /> : <CheckCircle2 size={13} />}
+              <b>{conflicts.length}</b> {conflicts.length === 1 ? 'conflict' : 'conflicts'}
+            </span>
+            {canAutoResolve && conflicts.length > 0 && onResolveConflicts && (
+              <button
+                type="button"
+                className="primary-btn resolve-conflicts-btn"
+                onClick={onResolveConflicts}
+              >
+                <WandSparkles size={14} />
+                <span>Resolve Conflicts</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {conflicts.length === 0 ? (
@@ -3098,7 +3408,7 @@ function Stat({ icon: Icon, label, value, trend, tone }) {
   );
 }
 
-function Timetable({ events, user, conflicts = [], conflictingEventIds = new Set(), editMode, setEditMode, onAdd, onEdit, onDelete }) {
+function Timetable({ events, user, conflicts = [], conflictingEventIds = new Set(), editMode, setEditMode, onAdd, onEdit, onDelete, onResolveConflicts }) {
   const [dayFilter, setDayFilter] = useState('All days');
   const [view, setView] = useState('Week');
   const shown = events.filter(e => dayFilter === 'All days' || e.day === dayFilter);
@@ -3142,10 +3452,16 @@ function Timetable({ events, user, conflicts = [], conflictingEventIds = new Set
       {conflicts.length > 0 && (
         <div className="timetable-conflict-banner" role="alert">
           <AlertTriangle size={16} />
-          <div>
+          <div className="timetable-conflict-copy">
             <b>{conflicts.length} timetable {conflicts.length === 1 ? 'conflict' : 'conflicts'} detected</b>
-            <span>Highlighted entries overlap by classroom, faculty, or section. Update or remove a conflicting entry to resolve.</span>
+            <span>Highlighted entries overlap by classroom, faculty, or section. Update an entry or auto-resolve conflicts.</span>
           </div>
+          {(isAdmin || isFaculty) && onResolveConflicts && (
+            <button type="button" className="primary-btn resolve-conflicts-btn" onClick={onResolveConflicts}>
+              <WandSparkles size={14} />
+              <span>Resolve Conflicts</span>
+            </button>
+          )}
         </div>
       )}
       {isFaculty && editMode && (
@@ -6089,6 +6405,99 @@ function LostFoundDetailModal({
 
         <div className="modal-actions">
           <button type="button" className="outline-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConflictResolutionModal({ plan, onClose, onApply }) {
+  const { changes = [], initialConflictCount = 0, remainingConflicts = [], unresolvedReasons = [] } = plan || {};
+  const canApply = changes.length > 0;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal resolve-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">AUTOMATIC CONFLICT RESOLUTION PREVIEW</span>
+            <h2>Review Proposed Schedule Adjustments</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X /></button>
+        </div>
+
+        <div className="resolve-summary-bar">
+          <div>
+            <span>Detected conflicts</span>
+            <b>{initialConflictCount}</b>
+          </div>
+          <div>
+            <span>Proposed adjustments</span>
+            <b>{changes.length}</b>
+          </div>
+          <div>
+            <span>Remaining after apply</span>
+            <b className={remainingConflicts.length === 0 ? 'text-good' : 'text-warn'}>{remainingConflicts.length}</b>
+          </div>
+        </div>
+
+        {changes.length === 0 ? (
+          <div className="empty-state-inline">
+            No automatic changes can be applied without violating schedule constraints or role permissions.
+          </div>
+        ) : (
+          <div className="resolve-list">
+            {changes.map((ch) => (
+              <div className="resolve-item" key={ch.eventId}>
+                <div className="resolve-item-head">
+                  <div>
+                    <b>{ch.subject}</b> <small>({ch.code} · {ch.batch} · {ch.faculty})</small>
+                  </div>
+                  <div className="resolve-badges">
+                    {ch.conflictTypes.map(ct => (
+                      <span className="conflict-type-badge" key={ct}>{ct}</span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="resolve-diff-grid">
+                  <div className="resolve-diff-box orig">
+                    <span>Original Schedule</span>
+                    <b>{ch.original.day} · {ch.original.start} – {ch.original.end}</b>
+                    <small><DoorOpen size={12} /> {ch.original.room}</small>
+                  </div>
+                  <div className="resolve-arrow">→</div>
+                  <div className="resolve-diff-box next">
+                    <span>Suggested Schedule</span>
+                    <b>{ch.suggested.day} · {ch.suggested.start} – {ch.suggested.end}</b>
+                    <small><DoorOpen size={12} /> {ch.suggested.room}</small>
+                  </div>
+                </div>
+
+                <div className="resolve-reason">
+                  <Info size={13} />
+                  <span>{ch.reason}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {unresolvedReasons.length > 0 && (
+          <div className="resolve-unresolved-box" role="alert">
+            <b><AlertTriangle size={14} /> Unresolved Conflicts ({unresolvedReasons.length})</b>
+            <p>These conflicts could not be resolved automatically and will remain for manual review:</p>
+            {unresolvedReasons.map(u => (
+              <small key={u.id}>• <b>{u.subjects}</b> ({u.day} {u.timeSlot}) — {u.reason}</small>
+            ))}
+          </div>
+        )}
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="primary-btn" disabled={!canApply} onClick={onApply}>
+            <WandSparkles size={15} /> Apply Resolution
+          </button>
         </div>
       </div>
     </div>
