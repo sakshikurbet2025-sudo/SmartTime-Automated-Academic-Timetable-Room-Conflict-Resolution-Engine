@@ -113,7 +113,7 @@ const PORTAL_CONFIG = {
     demoAltId: null,
     demoPassword: 'Admin@2026',
     icon: ShieldCheck,
-    previewTitle: 'Northstar Institute Suite',
+    previewTitle: 'JCET Academic Suite',
     previewRows: [
       { label: '98/100', title: 'Schedule Health', meta: 'Zero clashes' },
       { label: '18', title: 'Classrooms Tracked', meta: '12 allocated' },
@@ -335,7 +335,7 @@ const seedAnnouncements = [
   {
     id: 'ANN-101',
     title: 'Mid-Semester Examination Schedule Released',
-    description: 'Detailed seating arrangements and subject-wise exam slots for Semester 3 are now published. Carry your institutional ID card to all sessions.',
+    description: 'Detailed seating arrangements and subject-wise exam slots for Semester 3 are now published. Carry your JCET ID card to all sessions.',
     category: 'Examination',
     audience: 'Everyone',
     targetDepartment: '',
@@ -369,7 +369,7 @@ const seedAnnouncements = [
   {
     id: 'ANN-103',
     title: 'Annual Tech Symposium Call for Projects',
-    description: 'Department of Electronics and Computer Science invites project abstracts for the January innovation showcase.',
+    description: 'Department of Electronics and Computer Science at JCET invites project abstracts for the January innovation showcase.',
     category: 'Events',
     audience: 'Students',
     targetDepartment: '',
@@ -2292,12 +2292,12 @@ function App() {
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
         <div className="brand">
           <div className="brand-mark"><CalendarCheck size={21} /></div>
-          <div><strong>smarttime</strong><span>ACADEMIC SUITE</span></div>
+          <div><strong>smarttime</strong><span>JCET ACADEMIC SUITE</span></div>
           <button className="mobile-close" onClick={() => setMobileOpen(false)}><X /></button>
         </div>
-        <div className="workspace-switch">
-          <div className="workspace-icon">N</div>
-          <div><b>Northstar Institute</b><small>{verifiedUser.role} workspace</small></div>
+        <div className="workspace-switch" title="Jain College of Engineering and Technology (JCET)">
+          <div className="workspace-icon">J</div>
+          <div><b>JCET</b><small>{verifiedUser.role} workspace</small></div>
           <ChevronDown size={15} />
         </div>
         {nav.map(group => {
@@ -2629,12 +2629,12 @@ function RoleLandingPage({ onSelectPortal, activeUser, onContinueDashboard, onLo
           <div className="brand-mark"><CalendarCheck size={21} /></div>
           <div>
             <strong>smarttime</strong>
-            <span>ACADEMIC SUITE</span>
+            <span>JCET ACADEMIC SUITE</span>
           </div>
         </div>
         <div className="portal-status-pill">
           <Sparkles size={13} />
-          <span>Role-Based Academic Access</span>
+          <span>Jain College of Engineering and Technology (JCET)</span>
         </div>
       </header>
 
@@ -2668,7 +2668,7 @@ function RoleLandingPage({ onSelectPortal, activeUser, onContinueDashboard, onLo
           </span>
           <h1>Choose how you sign in to SmartTime.</h1>
           <p>
-            Select your institutional role below to open your dedicated login workspace with tailored scheduling tools and permissions.
+            Select your JCET institutional role below to open your dedicated login workspace with tailored scheduling tools and permissions.
           </p>
         </div>
 
@@ -2720,7 +2720,7 @@ function RoleLandingPage({ onSelectPortal, activeUser, onContinueDashboard, onLo
       </main>
 
       <footer className="portal-footer">
-        <span>© 2026 SmartTime · Academic scheduling, reimagined.</span>
+        <span>© 2026 SmartTime · Jain College of Engineering and Technology (JCET).</span>
         <span>Frontend demo environment · Role-verified sessions</span>
       </footer>
     </div>
@@ -2772,7 +2772,7 @@ function PortalLoginPage({ config, onSubmit, onBack }) {
           <div className="brand-mark"><CalendarCheck size={21} /></div>
           <div>
             <strong>smarttime</strong>
-            <span className="brand-sub">ACADEMIC SUITE</span>
+            <span className="brand-sub">JCET ACADEMIC SUITE</span>
           </div>
         </div>
 
@@ -2800,7 +2800,7 @@ function PortalLoginPage({ config, onSubmit, onBack }) {
           </div>
         </div>
 
-        <div className="login-foot">© 2026 SmartTime · {config.portalTitle}</div>
+        <div className="login-foot">© 2026 SmartTime · JCET · {config.portalTitle}</div>
       </div>
 
       <div className="login-right">
@@ -2872,7 +2872,7 @@ function PortalLoginPage({ config, onSubmit, onBack }) {
                 href="#help"
                 onClick={(e) => {
                   e.preventDefault();
-                  setError('Please contact your institution administrator to reset your password.');
+                  setError('Please contact your JCET administrator to reset your password.');
                 }}
               >
                 Forgot password?
@@ -2940,7 +2940,7 @@ function Overview({ user, events, conflicts = [], conflictingEventIds = new Set(
       <div className="welcome-banner">
         <div>
           <span className="banner-tag"><span /> LIVE WORKSPACE</span>
-          <h2>{isAdmin ? 'A clearer view of your institution.' : isFaculty ? 'Your teaching day, organised.' : 'Your learning week, at a glance.'}</h2>
+          <h2>{isAdmin ? 'A clearer view of JCET.' : isFaculty ? 'Your teaching day, organised.' : 'Your learning week, at a glance.'}</h2>
           <p>{isAdmin ? 'Keep schedules aligned, resolve clashes and give every hour a purpose.' : 'All your classes, rooms and academic updates in one simple place.'}</p>
           <button onClick={() => setActive('Timetable')}>View timetable <ArrowUpRight size={15} /></button>
         </div>
@@ -3434,7 +3434,7 @@ function Classrooms() {
         eyebrow="CAMPUS RESOURCES"
         title="Classrooms"
         description="Track room capacity and classroom availability."
-        action={<button className="outline-btn" onClick={() => alert('Room creation can be connected to your institution database.')}><Plus size={15} /> Add classroom</button>}
+        action={<button className="outline-btn" onClick={() => alert('Room creation can be connected to the JCET database.')}><Plus size={15} /> Add classroom</button>}
       />
       <div className="room-grid">
         {rooms.map(r => (
