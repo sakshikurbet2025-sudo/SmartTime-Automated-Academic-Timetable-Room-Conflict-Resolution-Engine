@@ -1436,9 +1436,9 @@ function reviewLostFoundClaimAction({ claimId, decision, existingClaims, existin
 }
 
 const seedExamHalls = [
-  { id: 'HALL-101', name: 'Hall 101', hallNumber: '101', capacity: 60, rows: 6, cols: 10, usableSeats: 60 },
-  { id: 'HALL-102', name: 'Hall 102', hallNumber: '102', capacity: 50, rows: 5, cols: 10, usableSeats: 50 },
-  { id: 'HALL-103', name: 'Hall 103', hallNumber: '103', capacity: 40, rows: 5, cols: 8, usableSeats: 40 }
+  { id: 'HALL-101', name: 'Hall 101', hallNumber: '101', building: 'Academic Block A', capacity: 60, rows: 6, cols: 10, usableSeats: 60 },
+  { id: 'HALL-102', name: 'Hall 102', hallNumber: '102', building: 'Academic Block B', capacity: 50, rows: 5, cols: 10, usableSeats: 50 },
+  { id: 'HALL-103', name: 'Hall 103', hallNumber: '103', building: 'Engineering Science Block', capacity: 40, rows: 5, cols: 8, usableSeats: 40 }
 ];
 
 const seedExams = [
@@ -1503,6 +1503,7 @@ function validateExamHall({ draft, existingHalls, actorUser }) {
   }
   const name = String(draft.name || '').trim();
   const hallNumber = String(draft.hallNumber || '').trim();
+  const building = String(draft.building || 'Academic Block A').trim();
   const capacity = Number(draft.capacity);
   const rows = Number(draft.rows);
   const cols = Number(draft.cols);
@@ -1510,6 +1511,7 @@ function validateExamHall({ draft, existingHalls, actorUser }) {
 
   if (!name) return { ok: false, error: 'Please enter the hall name.' };
   if (!hallNumber) return { ok: false, error: 'Please enter the hall number.' };
+  if (!building) return { ok: false, error: 'Please enter the building / block name.' };
   if (!Number.isFinite(capacity) || capacity <= 0) return { ok: false, error: 'Seating capacity must be greater than 0.' };
   if (!Number.isFinite(rows) || rows <= 0 || !Number.isFinite(cols) || cols <= 0) {
     return { ok: false, error: 'Rows and columns must both be greater than 0.' };
@@ -1536,6 +1538,7 @@ function validateExamHall({ draft, existingHalls, actorUser }) {
     id: isEditing ? draft.id : makeUniqueId('HALL'),
     name,
     hallNumber,
+    building,
     capacity: Math.round(capacity),
     rows: Math.round(rows),
     cols: Math.round(cols),
@@ -1630,6 +1633,247 @@ function findOverlappingExamHallIds(targetExam, allExams, allAllocations) {
   return reservedHallIds;
 }
 
+function getStudentSectionInfo(student) {
+  const department = String(student?.department || 'General').trim();
+  const semester = String(student?.semester || 'Semester 1').trim();
+  const section = String(student?.section || student?.batch || 'A').trim();
+  const key = `${department.toLowerCase()}::${semester.toLowerCase()}::${section.toLowerCase()}`;
+  const label = `${section} (${department} · ${semester})`;
+  return { department, semester, section, key, label };
+}
+
+function shuffleArrayFairly(items) {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+function getValidSeatsForHall(hall) {
+  const rows = Math.max(0, Number(hall?.rows) || 0);
+  const cols = Math.max(0, Number(hall?.cols) || 0);
+  const usableCap = getHallUsableCapacity(hall);
+  const seats = [];
+  let seatIndex = 0;
+  for (let r = 1; r <= rows; r += 1) {
+    for (let c = 1; c <= cols; c += 1) {
+      seatIndex += 1;
+      if (seatIndex > usableCap) return seats;
+      seats.push({ r, c, seatIndex });
+    }
+  }
+  return seats;
+}
+
+function getMaxNonAdjacentSeatCount(hall) {
+  const seats = getValidSeatsForHall(hall);
+  let parity0 = 0;
+  let parity1 = 0;
+  seats.forEach(s => {
+    if ((s.r + s.c) % 2 === 0) parity0 += 1;
+    else parity1 += 1;
+  });
+  return Math.max(parity0, parity1);
+}
+
+function validateExamSeatingAdjacency(examAllocations, hallsList = []) {
+  const byHall = new Map();
+  examAllocations.forEach(alloc => {
+    if (!byHall.has(alloc.hallId)) byHall.set(alloc.hallId, new Map());
+    byHall.get(alloc.hallId).set(`${alloc.row}-${alloc.col}`, alloc);
+  });
+
+  const sameSectionConflicts = [];
+  const conflictSeatKeys = new Set();
+
+  byHall.forEach((coordMap, hallId) => {
+    coordMap.forEach((allocA) => {
+      const secA = getStudentSectionInfo(allocA);
+      const checks = [
+        { nr: allocA.row, nc: allocA.col + 1, direction: 'Horizontal' },
+        { nr: allocA.row + 1, nc: allocA.col, direction: 'Vertical' }
+      ];
+      checks.forEach(({ nr, nc, direction }) => {
+        const allocB = coordMap.get(`${nr}-${nc}`);
+        if (!allocB) return;
+        const secB = getStudentSectionInfo(allocB);
+        if (secA.key === secB.key) {
+          conflictSeatKeys.add(`${hallId}__${allocA.row}-${allocA.col}`);
+          conflictSeatKeys.add(`${hallId}__${allocB.row}-${allocB.col}`);
+          sameSectionConflicts.push({
+            id: `${hallId}-${allocA.row}-${allocA.col}-${direction}`,
+            hallId,
+            hallNumber: allocA.hallNumber,
+            hallName: allocA.hallName,
+            direction,
+            section: secA.section,
+            sectionLabel: secA.label,
+            seatA: allocA.seatNumber,
+            seatB: allocB.seatNumber,
+            studentA: `${allocA.studentName} (${allocA.usn})`,
+            studentB: `${allocB.studentName} (${allocB.usn})`
+          });
+        }
+      });
+    });
+  });
+
+  const usedHallIds = Array.from(byHall.keys());
+  const usedHallsCap = usedHallIds.reduce((sum, hid) => {
+    const h = hallsList.find(item => item.id === hid);
+    return sum + (h ? getHallUsableCapacity(h) : 0);
+  }, 0);
+
+  return {
+    totalAllocated: examAllocations.length,
+    totalSeatsOccupied: examAllocations.length,
+    hallsUsedCount: usedHallIds.length,
+    emptySeats: Math.max(0, usedHallsCap - examAllocations.length),
+    sameSectionConflictCount: sameSectionConflicts.length,
+    sameSectionConflicts,
+    conflictSeatKeys: Array.from(conflictSeatKeys)
+  };
+}
+
+function optimizeHallSeatingLayout(hallGrid, validSeats, hall) {
+  const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  const keyOf = (r, c) => `${r}-${c}`;
+
+  const computeGridScore = () => {
+    let sameSecPairs = 0;
+    let consecRollPairs = 0;
+    const rowSecCounts = new Map();
+    const colSecCounts = new Map();
+
+    hallGrid.forEach((stu, posKey) => {
+      const [rStr, cStr] = posKey.split('-');
+      const r = Number(rStr);
+      const c = Number(cStr);
+      const secKey = getStudentSectionInfo(stu).key;
+
+      const rKey = `${r}::${secKey}`;
+      rowSecCounts.set(rKey, (rowSecCounts.get(rKey) || 0) + 1);
+      const cKey = `${c}::${secKey}`;
+      colSecCounts.set(cKey, (colSecCounts.get(cKey) || 0) + 1);
+
+      // Right and bottom orthogonal checks (each pair counted once)
+      const right = hallGrid.get(keyOf(r, c + 1));
+      if (right) {
+        if (getStudentSectionInfo(right).key === secKey) sameSecPairs += 1;
+        if (areConsecutiveRollNumbers(stu.usn, right.usn)) consecRollPairs += 1;
+      }
+      const down = hallGrid.get(keyOf(r + 1, c));
+      if (down) {
+        if (getStudentSectionInfo(down).key === secKey) sameSecPairs += 1;
+        if (areConsecutiveRollNumbers(stu.usn, down.usn)) consecRollPairs += 1;
+      }
+    });
+
+    let rowSpreadPenalty = 0;
+    rowSecCounts.forEach(cnt => {
+      if (cnt > 1) rowSpreadPenalty += (cnt - 1) * (cnt - 1);
+    });
+    let colSpreadPenalty = 0;
+    colSecCounts.forEach(cnt => {
+      if (cnt > 1) colSpreadPenalty += (cnt - 1) * (cnt - 1);
+    });
+
+    // Near-consecutive horizontal row check (two seats apart in same row, same section)
+    let nearSameRowPenalty = 0;
+    hallGrid.forEach((stu, posKey) => {
+      const [rStr, cStr] = posKey.split('-');
+      const r = Number(rStr);
+      const c = Number(cStr);
+      const rightTwo = hallGrid.get(keyOf(r, c + 2));
+      if (rightTwo && getStudentSectionInfo(rightTwo).key === getStudentSectionInfo(stu).key) {
+        nearSameRowPenalty += 1;
+      }
+    });
+
+    return (
+      sameSecPairs * 100000 +
+      rowSpreadPenalty * 600 +
+      colSpreadPenalty * 150 +
+      consecRollPairs * 90 +
+      nearSameRowPenalty * 25
+    );
+  };
+
+  let bestScore = computeGridScore();
+  const maxPasses = 12;
+  for (let pass = 0; pass < maxPasses; pass += 1) {
+    let improved = false;
+    const occupiedKeys = Array.from(hallGrid.keys());
+
+    // 1. Try relocating any seat involved in a conflict or tight row to an empty usable seat
+    for (const posKey of occupiedKeys) {
+      const stu = hallGrid.get(posKey);
+      if (!stu) continue;
+      const [rStr, cStr] = posKey.split('-');
+      const r = Number(rStr);
+      const c = Number(cStr);
+      const secKey = getStudentSectionInfo(stu).key;
+      const hasAdjConflict = dirs.some(([dr, dc]) => {
+        const nb = hallGrid.get(keyOf(r + dr, c + dc));
+        return nb && getStudentSectionInfo(nb).key === secKey;
+      });
+      if (!hasAdjConflict && validSeats.length === occupiedKeys.length) continue;
+
+      let bestEmpty = null;
+      let bestMoveScore = bestScore;
+      for (const emptySeat of validSeats) {
+        const eKey = keyOf(emptySeat.r, emptySeat.c);
+        if (hallGrid.has(eKey)) continue;
+        hallGrid.delete(posKey);
+        hallGrid.set(eKey, stu);
+        const candScore = computeGridScore();
+        if (candScore < bestMoveScore) {
+          bestMoveScore = candScore;
+          bestEmpty = eKey;
+        }
+        hallGrid.delete(eKey);
+        hallGrid.set(posKey, stu);
+      }
+      if (bestEmpty) {
+        hallGrid.delete(posKey);
+        hallGrid.set(bestEmpty, stu);
+        bestScore = bestMoveScore;
+        improved = true;
+        break;
+      }
+    }
+    if (improved) continue;
+
+    // 2. Try pairwise swaps between occupied seats from different sections
+    for (let i = 0; i < occupiedKeys.length && !improved; i += 1) {
+      for (let j = i + 1; j < occupiedKeys.length; j += 1) {
+        const kA = occupiedKeys[i];
+        const kB = occupiedKeys[j];
+        const sA = hallGrid.get(kA);
+        const sB = hallGrid.get(kB);
+        if (!sA || !sB) continue;
+        hallGrid.set(kA, sB);
+        hallGrid.set(kB, sA);
+        const candScore = computeGridScore();
+        if (candScore < bestScore) {
+          bestScore = candScore;
+          improved = true;
+          break;
+        }
+        hallGrid.set(kA, sA);
+        hallGrid.set(kB, sB);
+      }
+    }
+    if (!improved) break;
+  }
+
+  return hallGrid;
+}
+
 function allocateStudentsToExamHalls({ exam, allExams, halls, allAllocations, studentsList, actorUser }) {
   if (!actorUser || actorUser.role !== 'Admin') {
     return { ok: false, error: 'Permission denied: only administrators can allocate examination halls.' };
@@ -1659,171 +1903,288 @@ function allocateStudentsToExamHalls({ exam, allExams, halls, allAllocations, st
   const availableHalls = halls.filter(h => !reservedHallIds.has(h.id) && getHallUsableCapacity(h) > 0);
   const totalAvailableCapacity = availableHalls.reduce((sum, h) => sum + getHallUsableCapacity(h), 0);
 
-  // Group by department + section, sort by roll number, split even/odd to avoid consecutive roll adjacency, then round-robin interleave across groups
+  // 1. Group eligible students by Department + Semester + Section and fairly shuffle within each section
   const groupsMap = new Map();
   eligibleStudents.forEach(stu => {
-    const key = `${stu.department || 'General'}::${stu.batch || 'A'}`;
-    if (!groupsMap.has(key)) groupsMap.set(key, []);
-    groupsMap.get(key).push(stu);
+    const sec = getStudentSectionInfo(stu);
+    if (!groupsMap.has(sec.key)) groupsMap.set(sec.key, []);
+    groupsMap.get(sec.key).push(stu);
   });
 
-  const interleavedQueues = Array.from(groupsMap.values()).map(group => {
-    const sorted = [...group].sort((a, b) => String(a.usn || a.name).localeCompare(String(b.usn || b.name)));
-    const evens = sorted.filter((_, idx) => idx % 2 === 0);
-    const odds = sorted.filter((_, idx) => idx % 2 === 1);
-    return [...evens, ...odds];
+  // Fairly shuffle each section while avoiding back-to-back consecutive roll numbers inside queues
+  const sectionQueues = Array.from(groupsMap.entries()).map(([secKey, group]) => {
+    const shuffled = shuffleArrayFairly(group);
+    const ordered = [];
+    const pool = [...shuffled];
+    while (pool.length > 0) {
+      const prev = ordered[ordered.length - 1];
+      let pick = prev ? pool.findIndex(cand => !areConsecutiveRollNumbers(prev.usn, cand.usn)) : 0;
+      if (pick === -1) pick = 0;
+      ordered.push(pool.splice(pick, 1)[0]);
+    }
+    return { secKey, items: ordered };
   });
 
-  const pool = [];
-  let added = true;
-  while (added) {
-    added = false;
-    for (const q of interleavedQueues) {
-      if (q.length > 0) {
-        pool.push(q.shift());
-        added = true;
-      }
+  // Sort sections largest-first so dominant sections get widest non-adjacent spread across the hall
+  sectionQueues.sort((a, b) => b.items.length - a.items.length);
+
+  // Assign parity preference per section (0 vs 1) for tight bipartite checkerboard layouts
+  const sectionParityMap = new Map();
+  sectionQueues.forEach((sq, idx) => {
+    sectionParityMap.set(sq.secKey, idx % 2);
+  });
+
+  // Determine how many halls to open: enough to seat all students AND avoid forcing same-section adjacency when another hall has room
+  const largestSectionCount = sectionQueues[0]?.items.length || 0;
+  const hallsToUse = [];
+  let accumCap = 0;
+  let accumNonAdjCap = 0;
+  for (const hall of availableHalls) {
+    const cap = getHallUsableCapacity(hall);
+    const nonAdjCap = getMaxNonAdjacentSeatCount(hall);
+    hallsToUse.push(hall);
+    accumCap += cap;
+    accumNonAdjCap += nonAdjCap;
+    if (accumCap >= eligibleStudents.length && accumNonAdjCap >= largestSectionCount) {
+      break;
     }
   }
 
-  const newExamAllocations = [];
-  const remainingPool = [...pool];
-  const assignedStudentIds = new Set();
-  const occupiedSeatKeys = new Set();
+  // Distribute students across chosen halls fairly while mixing sections proportionally in every hall
+  const hallBuckets = hallsToUse.map(hall => ({ hall, cap: getHallUsableCapacity(hall), students: [] }));
+  let lastPickedSecKey = null;
+  let cursor = 0;
 
-  for (const hall of availableHalls) {
-    if (remainingPool.length === 0) break;
-    const usableCap = getHallUsableCapacity(hall);
-    const hallGrid = new Map();
-    let hallAssignedCount = 0;
+  while (true) {
+    // Pick section with most remaining students, preferring one different from previous pick
+    const activeQueues = sectionQueues.filter(sq => sq.items.length > 0);
+    if (activeQueues.length === 0) break;
+    activeQueues.sort((a, b) => b.items.length - a.items.length);
+    const chosenQueue =
+      activeQueues.find(q => q.secKey !== lastPickedSecKey) || activeQueues[0];
 
-    for (let r = 1; r <= hall.rows && hallAssignedCount < usableCap && remainingPool.length > 0; r += 1) {
-      for (let c = 1; c <= hall.cols && hallAssignedCount < usableCap && remainingPool.length > 0; c += 1) {
-        const leftNeighbor = hallGrid.get(`${r}-${c - 1}`) || null;
-        const frontNeighbor = hallGrid.get(`${r - 1}-${c}`) || null;
-
-        // 1. Prefer different department/section AND non-consecutive roll numbers relative to adjacent seats
-        let pickIdx = remainingPool.findIndex(cand => {
-          const sameDeptLeft = leftNeighbor && leftNeighbor.department === cand.department && leftNeighbor.batch === cand.batch;
-          const sameDeptFront = frontNeighbor && frontNeighbor.department === cand.department && frontNeighbor.batch === cand.batch;
-          const consecLeft = leftNeighbor && areConsecutiveRollNumbers(leftNeighbor.usn, cand.usn);
-          const consecFront = frontNeighbor && areConsecutiveRollNumbers(frontNeighbor.usn, cand.usn);
-          return !sameDeptLeft && !sameDeptFront && !consecLeft && !consecFront;
-        });
-
-        // 2. Fallback: different dept/section from left neighbor & non-consecutive roll
-        if (pickIdx === -1) {
-          pickIdx = remainingPool.findIndex(cand => {
-            const sameDeptLeft = leftNeighbor && leftNeighbor.department === cand.department && leftNeighbor.batch === cand.batch;
-            const consecLeft = leftNeighbor && areConsecutiveRollNumbers(leftNeighbor.usn, cand.usn);
-            return !sameDeptLeft && !consecLeft;
-          });
-        }
-
-        // 3. Fallback: at least non-consecutive roll number from left neighbor
-        if (pickIdx === -1) {
-          pickIdx = remainingPool.findIndex(cand => !leftNeighbor || !areConsecutiveRollNumbers(leftNeighbor.usn, cand.usn));
-        }
-
-        // 4. Final fallback: next remaining student
-        if (pickIdx === -1) pickIdx = 0;
-
-        const chosen = remainingPool.splice(pickIdx, 1)[0];
-        if (!chosen || assignedStudentIds.has(chosen.id)) continue;
-
-        const seatKey = `${hall.id}__R${r}-C${c}`;
-        if (occupiedSeatKeys.has(seatKey)) continue;
-
-        assignedStudentIds.add(chosen.id);
-        occupiedSeatKeys.add(seatKey);
-        hallGrid.set(`${r}-${c}`, chosen);
-        hallAssignedCount += 1;
-
-        newExamAllocations.push({
-          id: `${exam.id}__${chosen.id}`,
-          examId: exam.id,
-          examName: exam.name,
-          subjectCode: exam.subjectCode,
-          subjectName: exam.subjectName,
-          date: exam.date,
-          startTime: exam.startTime,
-          endTime: exam.endTime,
-          studentId: chosen.id,
-          studentName: chosen.name,
-          usn: chosen.usn,
-          email: chosen.email,
-          department: chosen.department,
-          batch: chosen.batch,
-          semester: chosen.semester,
-          hallId: hall.id,
-          hallName: hall.name,
-          hallNumber: hall.hallNumber,
-          row: r,
-          col: c,
-          seatNumber: `R${r}-S${c}`,
-          seatIndex: hallAssignedCount
-        });
+    // Find next hall with remaining capacity (spread proportionally across opened halls)
+    let targetBucket = null;
+    for (let step = 0; step < hallBuckets.length; step += 1) {
+      const idx = (cursor + step) % hallBuckets.length;
+      if (hallBuckets[idx].students.length < hallBuckets[idx].cap) {
+        targetBucket = hallBuckets[idx];
+        cursor = (idx + 1) % hallBuckets.length;
+        break;
       }
     }
+    if (!targetBucket) break;
+
+    const stu = chosenQueue.items.shift();
+    targetBucket.students.push(stu);
+    lastPickedSecKey = chosenQueue.secKey;
+  }
+
+  const remainingUnallocated = sectionQueues.flatMap(sq => sq.items);
+  const newExamAllocations = [];
+  const assignedStudentIds = new Set();
+  const occupiedSeatKeys = new Set();
+  const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+
+  for (const bucket of hallBuckets) {
+    const { hall, students: hallStudents } = bucket;
+    if (hallStudents.length === 0) continue;
+
+    const validSeats = getValidSeatsForHall(hall);
+    const hallGrid = new Map();
+    const rowCountsBySec = new Map();
+    const colCountsBySec = new Map();
+    const placedCoordsBySec = new Map();
+    const uniqueSectionsInHall = new Set(hallStudents.map(s => getStudentSectionInfo(s).key));
+    const hasMultiSections = uniqueSectionsInHall.size > 1;
+
+    // Order students in hall so largest sections place interleaved with smaller sections
+    for (const stu of hallStudents) {
+      const secKey = getStudentSectionInfo(stu).key;
+      const prefParity = sectionParityMap.get(secKey) ?? 0;
+      const sameSecPlaced = placedCoordsBySec.get(secKey) || [];
+
+      let bestSeat = null;
+      let bestCost = Infinity;
+
+      for (const seat of validSeats) {
+        const posKey = `${seat.r}-${seat.c}`;
+        if (hallGrid.has(posKey)) continue;
+
+        let sameSecAdj = 0;
+        let diffSecAdj = 0;
+        let consecRollAdj = 0;
+
+        for (const [dr, dc] of dirs) {
+          const nb = hallGrid.get(`${seat.r + dr}-${seat.c + dc}`);
+          if (!nb) continue;
+          const nbSecKey = getStudentSectionInfo(nb).key;
+          if (nbSecKey === secKey) sameSecAdj += 1;
+          else diffSecAdj += 1;
+          if (areConsecutiveRollNumbers(nb.usn, stu.usn)) consecRollAdj += 1;
+        }
+
+        const sameSecInRow = rowCountsBySec.get(`${seat.r}::${secKey}`) || 0;
+        const sameSecInCol = colCountsBySec.get(`${seat.c}::${secKey}`) || 0;
+        const parityMismatch = hasMultiSections && ((seat.r + seat.c) % 2 !== prefParity) ? 1 : 0;
+
+        // Minimum Manhattan distance to any already-placed student of the same section
+        let minDistSameSec = 0;
+        if (sameSecPlaced.length > 0) {
+          minDistSameSec = sameSecPlaced.reduce((bestD, pt) => {
+            const d = Math.abs(pt.r - seat.r) + Math.abs(pt.c - seat.c);
+            return d < bestD ? d : bestD;
+          }, Infinity);
+        }
+
+        // Check if within 2 seats in the same row of another same-section student
+        const sameRowNear = sameSecPlaced.some(pt => pt.r === seat.r && Math.abs(pt.c - seat.c) <= 2) ? 1 : 0;
+
+        // When single-section or sparse, prefer spreading far from existing same-section seats across rows & cols
+        const distReward = sameSecPlaced.length > 0 ? minDistSameSec * 22 : 0;
+        const diffNeighborBonus = hasMultiSections ? diffSecAdj * 70 : 0;
+
+        const cost =
+          sameSecAdj * 100000 +
+          sameSecInRow * 2500 +
+          sameRowNear * 600 +
+          sameSecInCol * 300 +
+          consecRollAdj * 150 +
+          parityMismatch * 90 -
+          diffNeighborBonus -
+          distReward +
+          seat.seatIndex * 0.01;
+
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestSeat = seat;
+        }
+      }
+
+      if (!bestSeat) continue;
+      const chosenPosKey = `${bestSeat.r}-${bestSeat.c}`;
+      hallGrid.set(chosenPosKey, stu);
+      rowCountsBySec.set(`${bestSeat.r}::${secKey}`, (rowCountsBySec.get(`${bestSeat.r}::${secKey}`) || 0) + 1);
+      colCountsBySec.set(`${bestSeat.c}::${secKey}`, (colCountsBySec.get(`${bestSeat.c}::${secKey}`) || 0) + 1);
+      if (!placedCoordsBySec.has(secKey)) placedCoordsBySec.set(secKey, []);
+      placedCoordsBySec.get(secKey).push({ r: bestSeat.r, c: bestSeat.c });
+    }
+
+    // Refine with local relocations and pairwise swaps to eliminate any remaining avoidable adjacency
+    optimizeHallSeatingLayout(hallGrid, validSeats, hall);
+
+    // Emit final sorted allocations for this hall
+    const orderedSeats = validSeats.filter(seat => hallGrid.has(`${seat.r}-${seat.c}`));
+    orderedSeats.forEach((seat, idx) => {
+      const chosen = hallGrid.get(`${seat.r}-${seat.c}`);
+      if (!chosen || assignedStudentIds.has(chosen.id)) return;
+      const seatKey = `${hall.id}__R${seat.r}-C${seat.c}`;
+      if (occupiedSeatKeys.has(seatKey)) return;
+
+      assignedStudentIds.add(chosen.id);
+      occupiedSeatKeys.add(seatKey);
+      const secInfo = getStudentSectionInfo(chosen);
+
+      newExamAllocations.push({
+        id: `${exam.id}__${chosen.id}`,
+        examId: exam.id,
+        examName: exam.name,
+        subjectCode: exam.subjectCode,
+        subjectName: exam.subjectName,
+        date: exam.date,
+        startTime: exam.startTime,
+        endTime: exam.endTime,
+        studentId: chosen.id,
+        studentName: chosen.name,
+        usn: chosen.usn,
+        email: chosen.email,
+        department: secInfo.department,
+        batch: chosen.batch || secInfo.section,
+        section: secInfo.section,
+        sectionKey: secInfo.key,
+        semester: secInfo.semester,
+        hallId: hall.id,
+        hallName: hall.name,
+        hallNumber: hall.hallNumber,
+        building: hall.building || 'Academic Block A',
+        row: seat.r,
+        col: seat.c,
+        seatNumber: `R${seat.r}-S${seat.c}`,
+        seatIndex: idx + 1
+      });
+    });
   }
 
   const otherAllocations = allAllocations.filter(a => a.examId !== exam.id);
   const nextAllAllocations = [...otherAllocations, ...newExamAllocations];
 
+  const validation = validateExamSeatingAdjacency(newExamAllocations, halls);
   const totalEligible = eligibleStudents.length;
   const totalAllocated = newExamAllocations.length;
-  const unallocatedStudents = remainingPool;
   const additionalSeatsRequired = Math.max(0, totalEligible - totalAvailableCapacity);
-  const hallsUsedCount = new Set(newExamAllocations.map(a => a.hallId)).size;
   const remainingSeats = Math.max(0, totalAvailableCapacity - totalAllocated);
 
   const status = totalAllocated === 0
     ? 'Unallocated'
-    : unallocatedStudents.length > 0
+    : remainingUnallocated.length > 0
       ? 'Partial'
       : 'Allocated';
 
+  const separationWarning = validation.sameSectionConflictCount > 0
+    ? `Perfect same-section separation was mathematically impossible with the current hall grid/student ratio: ${validation.sameSectionConflictCount} adjacent same-section pair(s) remain (minimized across rows/halls).`
+    : '';
+
+  const summary = {
+    totalEligible,
+    totalAllocated,
+    hallsUsedCount: validation.hallsUsedCount,
+    totalSeatsOccupied: totalAllocated,
+    emptySeats: validation.emptySeats,
+    totalAvailableCapacity,
+    remainingSeats,
+    unallocatedCount: remainingUnallocated.length,
+    unallocatedStudents: remainingUnallocated,
+    additionalSeatsRequired,
+    reservedHallsSkipped: reservedHallIds.size,
+    sameSectionConflictCount: validation.sameSectionConflictCount,
+    sameSectionConflicts: validation.sameSectionConflicts,
+    sectionSeparationSatisfied: validation.sameSectionConflictCount === 0,
+    separationWarning
+  };
+
   const nextExams = allExams.map(ex =>
-    ex.id === exam.id ? { ...ex, allocationStatus: status } : ex
+    ex.id === exam.id ? { ...ex, allocationStatus: status, allocationSummary: summary } : ex
   );
 
   return {
     ok: true,
-    exam: { ...exam, allocationStatus: status },
+    exam: { ...exam, allocationStatus: status, allocationSummary: summary },
     status,
     allocationsForExam: newExamAllocations,
     nextAllAllocations,
     nextExams,
-    summary: {
-      totalEligible,
-      totalAllocated,
-      hallsUsedCount,
-      totalSeatsOccupied: totalAllocated,
-      totalAvailableCapacity,
-      remainingSeats,
-      unallocatedCount: unallocatedStudents.length,
-      unallocatedStudents,
-      additionalSeatsRequired,
-      reservedHallsSkipped: reservedHallIds.size
-    }
+    summary
   };
 }
 
 function buildAllocationCsv(allocations) {
-  const header = ['Student Name', 'USN', 'Department', 'Section', 'Examination', 'Subject', 'Date', 'Time', 'Hall Name', 'Hall Number', 'Row', 'Seat Number'];
+  const header = ['Student Name', 'USN', 'Department', 'Semester', 'Section', 'Examination', 'Subject', 'Date', 'Time', 'Building', 'Hall Name', 'Hall Number', 'Row', 'Column', 'Seat Number'];
   const escape = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
   const rows = allocations.map(a => [
     a.studentName,
     a.usn,
     a.department,
-    a.batch,
+    a.semester,
+    a.section || a.batch,
     a.examName,
     `${a.subjectCode} - ${a.subjectName}`,
     a.date,
     `${a.startTime} - ${a.endTime}`,
+    a.building || 'Academic Block A',
     a.hallName,
     a.hallNumber,
     a.row,
+    a.col,
     a.seatNumber
   ].map(escape).join(','));
   return [header.map(escape).join(','), ...rows].join('\n');
@@ -3000,7 +3361,7 @@ function App() {
             dedupeKey: `exam-seat-${runToken}-${alloc.examId}-${alloc.studentId}`,
             type: 'exam',
             title: `Exam Seat Allocated · ${targetExam.name}`,
-            description: `${targetExam.subjectName} (${targetExam.subjectCode}) on ${targetExam.date} (${targetExam.startTime}–${targetExam.endTime}) · Hall ${alloc.hallNumber} (${alloc.hallName}), Row ${alloc.row}, Seat ${alloc.seatNumber}.`,
+            description: `${targetExam.subjectName} (${targetExam.subjectCode}) on ${targetExam.date} (${targetExam.startTime}–${targetExam.endTime}) · ${alloc.building || 'Academic Block A'}, Hall ${alloc.hallNumber} (${alloc.hallName}) · Row ${alloc.row}, Col ${alloc.col}, Seat ${alloc.seatNumber}.`,
             targetRoles: ['Student'],
             targetEmails: stu?.email ? [stu.email] : undefined,
             targetDepartment: alloc.department,
@@ -3023,12 +3384,26 @@ function App() {
         );
       }
 
+      if (res.summary.sameSectionConflictCount > 0) {
+        notes.push(
+          createNotificationRecord({
+            dedupeKey: `exam-sec-warn-${runToken}-${targetExam.id}`,
+            type: 'exam_warning',
+            title: `Section Separation Warning · ${targetExam.name}`,
+            description: res.summary.separationWarning,
+            targetRoles: ['Admin']
+          })
+        );
+      }
+
       if (notes.length > 0) pushNotifications(notes);
 
-      if (res.summary.unallocatedCount === 0) {
+      if (res.summary.unallocatedCount === 0 && res.summary.sameSectionConflictCount === 0) {
         notify('Examination Hall Allocation Completed Successfully!');
-      } else {
+      } else if (res.summary.unallocatedCount > 0) {
         notify(`Allocated ${res.summary.totalAllocated}/${res.summary.totalEligible} students. ${res.summary.unallocatedCount} unallocated (${res.summary.additionalSeatsRequired} more seats needed).`);
+      } else {
+        notify(`Allocation saved with ${res.summary.sameSectionConflictCount} unavoidable same-section adjacent pair(s). Review warning banner.`);
       }
     }, 450);
   };
@@ -7216,7 +7591,25 @@ function getDepartmentSeatClass(dept) {
   return 'dept-other';
 }
 
-function ExamSeatingGrid({ exam, hall, hallAllocations }) {
+function buildSectionPaletteMap(allocations) {
+  const uniqueSections = [];
+  const seen = new Set();
+  allocations.forEach(a => {
+    const info = getStudentSectionInfo(a);
+    if (!seen.has(info.key)) {
+      seen.add(info.key);
+      uniqueSections.push(info);
+    }
+  });
+  uniqueSections.sort((a, b) => a.label.localeCompare(b.label));
+  const map = new Map();
+  uniqueSections.forEach((info, idx) => {
+    map.set(info.key, { ...info, toneIndex: idx % 6 });
+  });
+  return map;
+}
+
+function ExamSeatingGrid({ exam, hall, hallAllocations, sectionPalette, conflictSeatKeys = [], highlightedSectionKey = '', onToggleSectionHighlight }) {
   if (!hall) {
     return (
       <div className="empty-state-inline">
@@ -7231,6 +7624,9 @@ function ExamSeatingGrid({ exam, hall, hallAllocations }) {
   hallAllocations.forEach(a => {
     byCoord.set(`${a.row}-${a.col}`, a);
   });
+
+  const resolvedPalette = sectionPalette || buildSectionPaletteMap(hallAllocations);
+  const conflictSet = new Set(conflictSeatKeys);
 
   const cells = [];
   for (let r = 1; r <= rows; r++) {
@@ -7247,7 +7643,7 @@ function ExamSeatingGrid({ exam, hall, hallAllocations }) {
       <div className="seating-grid-head">
         <div>
           <span className="eyebrow">HALL SEATING ARRANGEMENT</span>
-          <h3>{hall.name} (Hall {hall.hallNumber})</h3>
+          <h3>{hall.name} (Hall {hall.hallNumber}) · {hall.building || 'Academic Block A'}</h3>
           {exam && (
             <p>
               <b>{exam.name}</b> · {exam.subjectName} ({exam.subjectCode}) · {exam.date} · {exam.startTime}–{exam.endTime}
@@ -7256,16 +7652,32 @@ function ExamSeatingGrid({ exam, hall, hallAllocations }) {
         </div>
         <div className="seating-grid-stats">
           <span className="soft-badge good">{hallAllocations.length} / {usableCapacity} Occupied</span>
+          <span className="soft-badge">{Math.max(0, usableCapacity - hallAllocations.length)} Empty</span>
           <span className="soft-badge">{rows} Rows × {cols} Cols</span>
         </div>
       </div>
 
       <div className="seating-legend">
-        <span><i className="seat-swatch occ-ece" /> Electronics</span>
-        <span><i className="seat-swatch occ-cse" /> Computer Science</span>
-        <span><i className="seat-swatch occ-other" /> Other Dept</span>
-        <span><i className="seat-swatch vacant" /> Available Seat</span>
+        {Array.from(resolvedPalette.values()).map(sec => {
+          const isActive = highlightedSectionKey === sec.key;
+          return (
+            <button
+              key={sec.key}
+              type="button"
+              className={`legend-section-pill sec-tone-${sec.toneIndex} ${isActive ? 'active' : ''}`}
+              onClick={() => onToggleSectionHighlight?.(isActive ? '' : sec.key)}
+              title="Click to highlight this section"
+            >
+              <i className={`seat-swatch sec-swatch-${sec.toneIndex}`} />
+              <span>{sec.section} ({sec.department} · {sec.semester})</span>
+            </button>
+          );
+        })}
+        <span><i className="seat-swatch vacant" /> Empty Seat</span>
         <span><i className="seat-swatch blocked" /> Buffer / Blocked</span>
+        {conflictSet.size > 0 && (
+          <span><i className="seat-swatch conflict-swatch" /> Adjacent Same-Section</span>
+        )}
       </div>
 
       <div className="seating-stage-bar">INVIGILATOR DESK / WHITEBOARD</div>
@@ -7273,7 +7685,7 @@ function ExamSeatingGrid({ exam, hall, hallAllocations }) {
       <div className="seating-matrix-scroll">
         <div
           className="seating-matrix"
-          style={{ gridTemplateColumns: `repeat(${cols}, minmax(122px, 1fr))` }}
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(134px, 1fr))` }}
         >
           {cells.map(cell => {
             if (cell.isBlocked) {
@@ -7288,11 +7700,16 @@ function ExamSeatingGrid({ exam, hall, hallAllocations }) {
               );
             }
             if (cell.alloc) {
+              const secInfo = getStudentSectionInfo(cell.alloc);
+              const toneIndex = resolvedPalette.get(secInfo.key)?.toneIndex ?? 0;
+              const isConflict = conflictSet.has(`${hall.id}__${cell.r}-${cell.c}`);
+              const isDimmed = Boolean(highlightedSectionKey && highlightedSectionKey !== secInfo.key);
+              const isFocused = Boolean(highlightedSectionKey && highlightedSectionKey === secInfo.key);
               return (
                 <div
-                  className={`seat-cell occupied ${getDepartmentSeatClass(cell.alloc.department)}`}
+                  className={`seat-cell occupied sec-tone-${toneIndex} ${isConflict ? 'seat-adj-conflict' : ''} ${isFocused ? 'seat-focused' : ''} ${isDimmed ? 'seat-dimmed' : ''}`}
                   key={`${cell.r}-${cell.c}`}
-                  title={`${cell.alloc.studentName} (${cell.alloc.usn}) · ${cell.alloc.department}`}
+                  title={`${cell.alloc.studentName} (${cell.alloc.usn}) · ${secInfo.department} · ${secInfo.semester} · Sec ${secInfo.section}`}
                 >
                   <div className="seat-cell-top">
                     <span className="seat-num-pill">{cell.alloc.seatNumber}</span>
@@ -7300,7 +7717,11 @@ function ExamSeatingGrid({ exam, hall, hallAllocations }) {
                   </div>
                   <b>{cell.alloc.studentName}</b>
                   <code>{cell.alloc.usn}</code>
-                  <span className="seat-dept-tag">{cell.alloc.department} · {cell.alloc.batch}</span>
+                  <span className="seat-dept-tag">{secInfo.department} · {secInfo.semester}</span>
+                  <div className="seat-sec-row">
+                    <span className={`seat-section-chip sec-tone-${toneIndex}`}>Sec {secInfo.section}</span>
+                    {isConflict && <span className="seat-conflict-flag">Adjacent</span>}
+                  </div>
                 </div>
               );
             }
@@ -7310,7 +7731,7 @@ function ExamSeatingGrid({ exam, hall, hallAllocations }) {
                   <span>H{hall.hallNumber}-S{String(cell.seatIndex).padStart(2, '0')}</span>
                   <small>R{cell.r}·C{cell.c}</small>
                 </div>
-                <span className="seat-vacant-label">Vacant</span>
+                <span className="seat-vacant-label">Empty</span>
               </div>
             );
           })}
@@ -7344,11 +7765,20 @@ function AdminExaminationView({
   const [deptFilter, setDeptFilter] = useState('All');
   const [semFilter, setSemFilter] = useState('All');
   const [hallFilter, setHallFilter] = useState('All');
+  const [highlightedSectionKey, setHighlightedSectionKey] = useState('');
 
   const activeExam = exams.find(e => e.id === selectedExamId) || exams[0] || null;
   const activeExamAllocs = useMemo(
     () => (activeExam ? examAllocations.filter(a => a.examId === activeExam.id) : []),
     [examAllocations, activeExam]
+  );
+  const liveValidation = useMemo(
+    () => validateExamSeatingAdjacency(activeExamAllocs, examHalls),
+    [activeExamAllocs, examHalls]
+  );
+  const sectionPalette = useMemo(
+    () => buildSectionPaletteMap(activeExamAllocs),
+    [activeExamAllocs]
   );
 
   const usedHallIdsForActiveExam = useMemo(
@@ -7591,7 +8021,7 @@ function AdminExaminationView({
                     </span>
                   </div>
                   <h3>{hall.name} (Hall {hall.hallNumber})</h3>
-                  <p>{hall.rows} Rows × {hall.cols} Columns · Raw Capacity {hall.capacity}</p>
+                  <p>{hall.building || 'Academic Block A'} · {hall.rows} Rows × {hall.cols} Cols · Capacity {hall.capacity}</p>
                   <div className="hall-metrics-bar">
                     <span>Usable: <b>{usable}</b></span>
                     <span>Occupied: <b>{occupiedInActive}</b></span>
@@ -7627,15 +8057,20 @@ function AdminExaminationView({
             <>
               <div className="panel exam-report-bar">
                 <div className="exam-report-metrics">
-                  <div><span>Eligible</span><b>{summary.totalEligible}</b></div>
-                  <div><span>Allocated</span><b className="text-good">{summary.totalAllocated}</b></div>
-                  <div><span>Halls Used</span><b>{summary.hallsUsedCount}</b></div>
-                  <div><span>Occupied Seats</span><b>{summary.totalSeatsOccupied}</b></div>
-                  <div><span>Remaining Seats</span><b>{summary.remainingSeats}</b></div>
+                  <div><span>Students Allocated</span><b className="text-good">{liveValidation.totalAllocated}</b></div>
+                  <div><span>Seats Occupied</span><b>{liveValidation.totalSeatsOccupied}</b></div>
+                  <div><span>Empty Seats (Used Halls)</span><b>{liveValidation.emptySeats}</b></div>
+                  <div>
+                    <span>Same-Section Adjacent Conflicts</span>
+                    <b className={liveValidation.sameSectionConflictCount > 0 ? 'text-warn' : 'text-good'}>
+                      {liveValidation.sameSectionConflictCount}
+                    </b>
+                  </div>
                   <div>
                     <span>Unallocated</span>
                     <b className={summary.unallocatedCount > 0 ? 'text-warn' : ''}>{summary.unallocatedCount}</b>
                   </div>
+                  <div><span>Halls Used</span><b>{liveValidation.hallsUsedCount}</b></div>
                 </div>
                 <div className="exam-export-actions">
                   <button type="button" className="outline-btn" onClick={handleDownloadCsv}>
@@ -7646,6 +8081,29 @@ function AdminExaminationView({
                   </button>
                 </div>
               </div>
+
+              {activeExamAllocs.length > 0 && liveValidation.sameSectionConflictCount === 0 && (
+                <div className="success-banner" role="status">
+                  <CheckCircle2 size={16} />
+                  <span>
+                    Seating Validation Passed: 0 same-section adjacent seating conflicts detected horizontally or vertically across {liveValidation.hallsUsedCount} hall(s).
+                  </span>
+                </div>
+              )}
+
+              {liveValidation.sameSectionConflictCount > 0 && (
+                <div className="timetable-conflict-banner" role="alert">
+                  <AlertTriangle size={18} />
+                  <div className="timetable-conflict-copy">
+                    <b>Same-Section Adjacent Seating Warning ({liveValidation.sameSectionConflictCount} pair{liveValidation.sameSectionConflictCount === 1 ? '' : 's'})</b>
+                    <span>
+                      Perfect separation was mathematically impossible with the current hall geometry/section ratio. Closest possible spacing was applied.{' '}
+                      Conflicts:{' '}
+                      {liveValidation.sameSectionConflicts.slice(0, 4).map(c => `Hall ${c.hallNumber} (${c.seatA} & ${c.seatB} · Sec ${c.section}, ${c.direction})`).join('; ')}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {summary.unallocatedCount > 0 && (
                 <div className="timetable-conflict-banner" role="alert">
@@ -7714,6 +8172,10 @@ function AdminExaminationView({
                   exam={activeExam}
                   hall={selectedHall}
                   hallAllocations={activeExamAllocs.filter(a => a.hallId === selectedHall?.id)}
+                  sectionPalette={sectionPalette}
+                  conflictSeatKeys={liveValidation.conflictSeatKeys}
+                  highlightedSectionKey={highlightedSectionKey}
+                  onToggleSectionHighlight={setHighlightedSectionKey}
                 />
               </div>
 
@@ -7724,31 +8186,37 @@ function AdminExaminationView({
                       <th>STUDENT</th>
                       <th>USN / ROLL NO</th>
                       <th>DEPARTMENT &amp; SEM</th>
-                      <th>HALL</th>
-                      <th>ROW</th>
+                      <th>SECTION</th>
+                      <th>HALL &amp; BUILDING</th>
+                      <th>ROW &amp; COL</th>
                       <th>SEAT NO</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredAllocations.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="empty-cell">
+                        <td colSpan={7} className="empty-cell">
                           {activeExamAllocs.length === 0
                             ? 'No seats allocated yet for this examination. Click "Automatically Allocate Students" above.'
                             : 'No allocated students match the active search/filter criteria.'}
                         </td>
                       </tr>
                     ) : (
-                      filteredAllocations.map(a => (
-                        <tr key={a.id}>
-                          <td><b>{a.studentName}</b><span className="table-sub">Batch {a.batch}</span></td>
-                          <td><code>{a.usn}</code></td>
-                          <td>{a.department}<span className="table-sub">{a.semester}</span></td>
-                          <td><b>Hall {a.hallNumber}</b><span className="table-sub">{a.hallName}</span></td>
-                          <td>Row {a.row} (Col {a.col})</td>
-                          <td><span className="soft-badge good">{a.seatNumber}</span></td>
-                        </tr>
-                      ))
+                      filteredAllocations.map(a => {
+                        const secInfo = getStudentSectionInfo(a);
+                        const toneIndex = sectionPalette.get(secInfo.key)?.toneIndex ?? 0;
+                        return (
+                          <tr key={a.id}>
+                            <td><b>{a.studentName}</b></td>
+                            <td><code>{a.usn}</code></td>
+                            <td>{secInfo.department}<span className="table-sub">{secInfo.semester}</span></td>
+                            <td><span className={`seat-section-chip sec-tone-${toneIndex}`}>Sec {secInfo.section}</span></td>
+                            <td><b>Hall {a.hallNumber} ({a.hallName})</b><span className="table-sub">{a.building || 'Academic Block A'}</span></td>
+                            <td>Row {a.row}, Col {a.col}</td>
+                            <td><span className="soft-badge good">{a.seatNumber}</span></td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -7975,6 +8443,7 @@ function HallFormModal({ initialHall, onClose, onSave }) {
   const isEditing = Boolean(initialHall?.id);
   const [name, setName] = useState(initialHall?.name || '');
   const [hallNumber, setHallNumber] = useState(initialHall?.hallNumber || '');
+  const [building, setBuilding] = useState(initialHall?.building || 'Academic Block A');
   const [rows, setRows] = useState(initialHall?.rows || 5);
   const [cols, setCols] = useState(initialHall?.cols || 10);
   const [capacity, setCapacity] = useState(initialHall?.capacity || 50);
@@ -7997,6 +8466,7 @@ function HallFormModal({ initialHall, onClose, onSave }) {
       id: initialHall?.id,
       name,
       hallNumber,
+      building,
       rows,
       cols,
       capacity,
@@ -8026,6 +8496,10 @@ function HallFormModal({ initialHall, onClose, onSave }) {
             <input value={hallNumber} onChange={e => setHallNumber(e.target.value)} placeholder="e.g., 104" required />
           </Field>
         </div>
+
+        <Field label="Building / Block">
+          <input value={building} onChange={e => setBuilding(e.target.value)} placeholder="e.g., Academic Block A" required />
+        </Field>
 
         <div className="form-row">
           <Field label="Rows">
@@ -8221,6 +8695,46 @@ function FacultyExaminationView({ user, exams, examHalls, examAllocations, subje
   );
 }
 
+function StudentSeatMiniGrid({ seat, hall }) {
+  const rows = Math.max(seat?.row || 1, Number(hall?.rows) || 5);
+  const cols = Math.max(seat?.col || 1, Number(hall?.cols) || 8);
+  const usableCapacity = hall ? getHallUsableCapacity(hall) : rows * cols;
+  const cells = [];
+  for (let r = 1; r <= rows; r += 1) {
+    for (let c = 1; c <= cols; c += 1) {
+      const idx = (r - 1) * cols + c;
+      const isMine = r === seat.row && c === seat.col;
+      const isBlocked = idx > usableCapacity && !isMine;
+      cells.push({ r, c, isMine, isBlocked });
+    }
+  }
+  return (
+    <div className="student-pos-preview">
+      <div className="student-pos-head">
+        <span>VISUAL SEATING POSITION ({rows} Rows × {cols} Cols)</span>
+        <small>Your seat: Row {seat.row}, Col {seat.col}</small>
+      </div>
+      <div className="student-pos-stage">INVIGILATOR DESK / FRONT OF HALL</div>
+      <div className="student-pos-scroll">
+        <div
+          className="student-pos-grid"
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(28px, 1fr))` }}
+        >
+          {cells.map(cell => (
+            <div
+              key={`${cell.r}-${cell.c}`}
+              className={`student-pos-cell ${cell.isMine ? 'mine' : cell.isBlocked ? 'blocked' : 'other'}`}
+              title={cell.isMine ? `Your Assigned Seat (${seat.seatNumber}) · Row ${cell.r}, Col ${cell.c}` : `Row ${cell.r}, Col ${cell.c}`}
+            >
+              {cell.isMine ? seat.seatNumber : `${cell.r}.${cell.c}`}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StudentExaminationView({ user, student, exams, examHalls, examAllocations }) {
   const myAllocations = useMemo(() => {
     return examAllocations.filter(a =>
@@ -8247,7 +8761,7 @@ function StudentExaminationView({ user, student, exams, examHalls, examAllocatio
         description={`Personal examination schedule and assigned hall seating for ${student?.name || user.name} (${student?.usn || 'Student'}).`}
         action={
           <span className="soft-badge">
-            <ShieldCheck size={13} /> Personal Hall Ticket Info
+            <ShieldCheck size={13} /> Read-Only · Personal Hall Ticket Info
           </span>
         }
       />
@@ -8290,6 +8804,7 @@ function StudentExaminationView({ user, student, exams, examHalls, examAllocatio
           {myRelevantExams.map(ex => {
             const seat = myAllocations.find(a => a.examId === ex.id);
             const hall = seat ? examHalls.find(h => h.id === seat.hallId) : null;
+            const buildingName = seat?.building || hall?.building || 'Academic Block A';
             return (
               <div className="panel student-exam-card" key={ex.id}>
                 <div className="exam-card-head">
@@ -8309,29 +8824,30 @@ function StudentExaminationView({ user, student, exams, examHalls, examAllocatio
                 </div>
 
                 {seat ? (
-                  <div className="student-seat-ticket">
-                    <div>
-                      <span>Assigned Examination Hall</span>
-                      <b>{seat.hallName}</b>
-                    </div>
-                    <div>
-                      <span>Hall Number</span>
-                      <b>Hall {seat.hallNumber}</b>
-                    </div>
-                    <div>
-                      <span>Row Number</span>
-                      <b>Row {seat.row}</b>
-                    </div>
-                    <div>
-                      <span>Seat Number</span>
-                      <b className="seat-highlight">{seat.seatNumber}</b>
-                    </div>
-                    {hall && (
+                  <>
+                    <div className="student-seat-ticket">
+                      <div>
+                        <span>Examination Hall</span>
+                        <b>{seat.hallName} (Hall {seat.hallNumber})</b>
+                      </div>
+                      <div>
+                        <span>Building</span>
+                        <b>{buildingName}</b>
+                      </div>
+                      <div>
+                        <span>Row &amp; Column</span>
+                        <b>Row {seat.row} · Column {seat.col}</b>
+                      </div>
+                      <div>
+                        <span>Assigned Seat Number</span>
+                        <b className="seat-highlight">{seat.seatNumber}</b>
+                      </div>
                       <small className="ticket-note">
-                        Seat position: Row {seat.row}, Column {seat.col} · Please report 15 minutes before {ex.startTime}.
+                        Please report to {buildingName}, {seat.hallName} 15 minutes before {ex.startTime}. Seating is read-only and assigned automatically with section separation.
                       </small>
-                    )}
-                  </div>
+                    </div>
+                    <StudentSeatMiniGrid seat={seat} hall={hall} />
+                  </>
                 ) : (
                   <div className="empty-state-inline">
                     Hall and seat allocation is pending. You will be notified once the JCET Examination Cell assigns seats.
