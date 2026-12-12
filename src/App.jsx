@@ -32,7 +32,7 @@ const LOGIN_PATHS = {
 
 const ROLE_ALLOWED_PAGES = {
   Student: ['Overview', 'Timetable', 'Attendance', 'My Examination Details', 'Announcements', 'Lost & Found', 'Notifications'],
-  Faculty: ['Overview', 'Timetable', 'Attendance', 'Examinations', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Subjects'],
+  Faculty: ['Overview', 'Timetable', 'Attendance', 'Examinations', 'My Examination Duties', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Subjects'],
   Admin: ['Overview', 'Timetable', 'Schedule builder', 'People', 'Subjects', 'Classrooms', 'Attendance', 'Examination Management', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Reports']
 };
 
@@ -2565,6 +2565,544 @@ function buildAllocationCsv(allocations) {
   return [header.map(escape).join(','), ...rows].join('\n');
 }
 
+const DEFAULT_STUDENTS_PER_INVIGILATOR = 30;
+const seedInvigilationAssignments = [];
+
+function computeReportingTime(startTime, offsetMinutes = 20) {
+  const mins = toMinutes(startTime);
+  if (Number.isNaN(mins)) return startTime || '09:00';
+  const target = Math.max(0, mins - offsetMinutes);
+  const hh = String(Math.floor(target / 60)).padStart(2, '0');
+  const mm = String(target % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function computeRequiredInvigilators(studentCount, studentsPerInvigilator = DEFAULT_STUDENTS_PER_INVIGILATOR) {
+  const count = Math.max(0, Number(studentCount) || 0);
+  if (count === 0) return 0;
+  const ratio = Math.max(1, Number(studentsPerInvigilator) || DEFAULT_STUDENTS_PER_INVIGILATOR);
+  return Math.max(1, Math.ceil(count / ratio));
+}
+
+function getAvailableFacultyRoster(peopleList = []) {
+  const facultyOnly = peopleList.filter(p => p && p.type === 'Faculty');
+  return facultyOnly.map(p => {
+    const demoMatch = DEMO_USERS.find(
+      u => u.role === 'Faculty' && u.name.toLowerCase() === String(p.name || '').toLowerCase()
+    );
+    const emails = Array.from(
+      new Set([p.email, demoMatch?.email].filter(Boolean).map(e => String(e).trim()))
+    );
+    return {
+      id: `FAC-${p.id}`,
+      personId: p.id,
+      name: p.name,
+      email: emails[0] || '',
+      allEmails: emails,
+      department: p.department || 'General',
+      status: p.status || 'Active',
+      isAvailable: String(p.status || 'Active').toLowerCase() === 'active'
+    };
+  });
+}
+
+function doExamsTimeOverlap(examA, examB) {
+  if (!examA || !examB) return false;
+  if (examA.allocationStatus === 'Cancelled' || examB.allocationStatus === 'Cancelled') return false;
+  if (examA.allocationStatus === 'Completed' || examB.allocationStatus === 'Completed') return false;
+  if (examA.date !== examB.date) return false;
+  const aStart = toMinutes(examA.startTime);
+  const aEnd = toMinutes(examA.endTime);
+  const bStart = toMinutes(examB.startTime);
+  const bEnd = toMinutes(examB.endTime);
+  return aStart < bEnd && bStart < aEnd;
+}
+
+function isFacultyDutyMatchingUser(duty, userObj) {
+  if (!duty || !userObj) return false;
+  const uEmail = String(userObj.email || '').trim().toLowerCase();
+  const dEmail = String(duty.facultyEmail || '').trim().toLowerCase();
+  const dAlt = Array.isArray(duty.facultyAllEmails)
+    ? duty.facultyAllEmails.map(e => String(e).toLowerCase())
+    : [];
+  if (uEmail && (dEmail === uEmail || dAlt.includes(uEmail))) return true;
+  return String(duty.facultyName || '').trim().toLowerCase() === String(userObj.name || '').trim().toLowerCase();
+}
+
+function findInvigilationConflicts(assignments = [], exams = []) {
+  const examById = new Map(exams.map(e => [e.id, e]));
+  const conflicts = [];
+  const conflictingSlotKeys = new Set();
+  const conflictingAssignmentIds = new Set();
+
+  for (let i = 0; i < assignments.length; i += 1) {
+    const a = assignments[i];
+    const exA = examById.get(a.examId);
+    if (!exA || exA.allocationStatus === 'Cancelled' || exA.allocationStatus === 'Completed') continue;
+    for (let j = i + 1; j < assignments.length; j += 1) {
+      const b = assignments[j];
+      if (String(a.facultyName || '').toLowerCase() !== String(b.facultyName || '').toLowerCase()) continue;
+      const exB = examById.get(b.examId);
+      if (!exB || exB.allocationStatus === 'Cancelled' || exB.allocationStatus === 'Completed') continue;
+      const sameHallAndExam = a.examId === b.examId && a.hallId === b.hallId;
+      if (sameHallAndExam) continue;
+      if (doExamsTimeOverlap(exA, exB)) {
+        conflicts.push({
+          id: `${a.id}__${b.id}`,
+          facultyName: a.facultyName,
+          examA: exA.name,
+          hallA: `Hall ${a.hallNumber}`,
+          examB: exB.name,
+          hallB: `Hall ${b.hallNumber}`,
+          date: exA.date,
+          timeA: `${exA.startTime}–${exA.endTime}`,
+          timeB: `${exB.startTime}–${exB.endTime}`
+        });
+        conflictingAssignmentIds.add(a.id);
+        conflictingAssignmentIds.add(b.id);
+        conflictingSlotKeys.add(`${a.examId}__${a.hallId}`);
+        conflictingSlotKeys.add(`${b.examId}__${b.hallId}`);
+      }
+    }
+  }
+
+  return { conflicts, conflictingAssignmentIds, conflictingSlotKeys };
+}
+
+function isFacultyBusyDuringExam({ facultyName, targetExam, targetHallId, assignments, exams }) {
+  const examById = new Map(exams.map(e => [e.id, e]));
+  const facLower = String(facultyName || '').trim().toLowerCase();
+  return assignments.some(a => {
+    if (String(a.facultyName || '').trim().toLowerCase() !== facLower) return false;
+    if (a.examId === targetExam.id && a.hallId === targetHallId) return false;
+    const otherExam = examById.get(a.examId);
+    if (!otherExam) return false;
+    return doExamsTimeOverlap(targetExam, otherExam);
+  });
+}
+
+function getExamHallStaffingSlots({ exams, examHalls, examAllocations, existingAssignments, studentsPerInvigilator }) {
+  const slots = [];
+  const activeExams = exams.filter(ex => ex.allocationStatus !== 'Cancelled' && ex.allocationStatus !== 'Completed');
+  const { conflictingSlotKeys } = findInvigilationConflicts(existingAssignments, exams);
+
+  activeExams.forEach(exam => {
+    const cleanAllocs = deduplicateExamAllocations(
+      examAllocations.filter(a => a.examId === exam.id),
+      examHalls
+    );
+    if (cleanAllocs.length === 0) return;
+
+    const allocsByHall = new Map();
+    cleanAllocs.forEach(a => {
+      if (!allocsByHall.has(a.hallId)) allocsByHall.set(a.hallId, []);
+      allocsByHall.get(a.hallId).push(a);
+    });
+
+    allocsByHall.forEach((hallAllocs, hallId) => {
+      const hall = examHalls.find(h => h.id === hallId) || {
+        id: hallId,
+        name: hallAllocs[0].hallName,
+        hallNumber: hallAllocs[0].hallNumber,
+        building: hallAllocs[0].building || 'Academic Block A'
+      };
+      const studentCount = hallAllocs.length;
+      const requiredInvigilators = computeRequiredInvigilators(studentCount, studentsPerInvigilator);
+      const assigned = existingAssignments.filter(a => a.examId === exam.id && a.hallId === hallId);
+      const hallDepartments = new Set(hallAllocs.map(a => a.department).filter(Boolean));
+      const slotKey = `${exam.id}__${hallId}`;
+
+      let status = 'Unassigned';
+      if (conflictingSlotKeys.has(slotKey)) {
+        status = 'Conflict Detected';
+      } else if (assigned.length >= requiredInvigilators && requiredInvigilators > 0) {
+        status = 'Assigned';
+      } else if (assigned.length > 0) {
+        status = 'Partially Assigned';
+      }
+
+      slots.push({
+        slotKey,
+        exam,
+        hall,
+        studentCount,
+        hallDepartments: Array.from(hallDepartments),
+        requiredInvigilators,
+        assignedFaculty: assigned,
+        missingCount: Math.max(0, requiredInvigilators - assigned.length),
+        status
+      });
+    });
+  });
+
+  return slots;
+}
+
+function calculateInvigilationDashboardMetrics({ exams, examHalls, examAllocations, people, assignments, studentsPerInvigilator }) {
+  const roster = getAvailableFacultyRoster(people);
+  const availableRoster = roster.filter(f => f.isAvailable);
+  const slots = getExamHallStaffingSlots({
+    exams,
+    examHalls,
+    examAllocations,
+    existingAssignments: assignments,
+    studentsPerInvigilator
+  });
+  const { conflicts } = findInvigilationConflicts(assignments, exams);
+
+  const activeExams = exams.filter(e => e.allocationStatus !== 'Cancelled' && e.allocationStatus !== 'Completed');
+  const assignedFacultyNames = new Set(
+    assignments
+      .filter(a => activeExams.some(ex => ex.id === a.examId))
+      .map(a => String(a.facultyName || '').toLowerCase())
+  );
+
+  const totalRequiredSlots = slots.reduce((s, slot) => s + slot.requiredInvigilators, 0);
+  const filledRequiredSlots = slots.reduce(
+    (s, slot) => s + Math.min(slot.requiredInvigilators, slot.assignedFaculty.length),
+    0
+  );
+  const unassignedHallsCount = slots.filter(s => s.assignedFaculty.length === 0).length;
+  const completionPercentage = totalRequiredSlots > 0
+    ? Math.round((filledRequiredSlots / totalRequiredSlots) * 100)
+    : slots.length === 0 ? 0 : 100;
+
+  const workloadByFaculty = roster.map(fac => {
+    const duties = assignments.filter(
+      a => a.facultyName.toLowerCase() === fac.name.toLowerCase() &&
+        activeExams.some(ex => ex.id === a.examId)
+    );
+    return {
+      ...fac,
+      dutyCount: duties.length,
+      duties
+    };
+  });
+
+  return {
+    totalExaminations: activeExams.length,
+    totalHalls: examHalls.length,
+    allocatedHallsCount: slots.length,
+    totalFacultyAvailable: availableRoster.length,
+    totalFacultyAssigned: assignedFacultyNames.size,
+    unassignedHallsCount,
+    totalRequiredSlots,
+    filledRequiredSlots,
+    completionPercentage,
+    conflicts,
+    slots,
+    roster: workloadByFaculty
+  };
+}
+
+function planAutomaticFacultyAssignments({
+  exams,
+  examHalls,
+  examAllocations,
+  people,
+  existingAssignments = [],
+  studentsPerInvigilator = DEFAULT_STUDENTS_PER_INVIGILATOR,
+  preserveManual = true,
+  actorUser
+}) {
+  if (!actorUser || actorUser.role !== 'Admin') {
+    return { ok: false, error: 'Permission denied: only administrators can run faculty invigilation assignment.' };
+  }
+
+  const roster = getAvailableFacultyRoster(people).filter(f => f.isAvailable);
+  if (roster.length === 0) {
+    return { ok: false, error: 'No active faculty members are available in the institution directory.' };
+  }
+
+  const baseSlots = getExamHallStaffingSlots({
+    exams,
+    examHalls,
+    examAllocations,
+    existingAssignments: [],
+    studentsPerInvigilator
+  });
+
+  if (baseSlots.length === 0) {
+    return {
+      ok: false,
+      error: 'No allocated examination halls found. Allocate students to examination halls before assigning invigilators.'
+    };
+  }
+
+  // Keep assignments belonging to untouched/completed exams, and optionally preserve manual assignments on active slots
+  const activeSlotKeySet = new Set(baseSlots.map(s => s.slotKey));
+  const keptAssignments = existingAssignments.filter(a => {
+    const sk = `${a.examId}__${a.hallId}`;
+    if (!activeSlotKeySet.has(sk)) return false;
+    return preserveManual && a.assignmentMode === 'manual';
+  });
+
+  const existingManualCount = existingAssignments.filter(
+    a => activeSlotKeySet.has(`${a.examId}__${a.hallId}`) && a.assignmentMode === 'manual'
+  ).length;
+  const existingAutoCount = existingAssignments.filter(
+    a => activeSlotKeySet.has(`${a.examId}__${a.hallId}`) && a.assignmentMode !== 'manual'
+  ).length;
+
+  const workingAssignments = [...keptAssignments];
+  const workloadMap = new Map();
+  roster.forEach(fac => workloadMap.set(fac.name.toLowerCase(), 0));
+  workingAssignments.forEach(a => {
+    const key = String(a.facultyName || '').toLowerCase();
+    workloadMap.set(key, (workloadMap.get(key) || 0) + 1);
+  });
+
+  // Sort larger / constrained slots first (more invigilators needed first)
+  const orderedSlots = [...baseSlots].sort((a, b) => {
+    if (b.requiredInvigilators !== a.requiredInvigilators) {
+      return b.requiredInvigilators - a.requiredInvigilators;
+    }
+    if (a.exam.date !== b.exam.date) return String(a.exam.date).localeCompare(String(b.exam.date));
+    return String(a.exam.startTime).localeCompare(String(b.exam.startTime));
+  });
+
+  const addedAssignments = [];
+  const shortages = [];
+  const slotPreviews = [];
+
+  for (const slot of orderedSlots) {
+    const { exam, hall, studentCount, hallDepartments, requiredInvigilators } = slot;
+    const deptSet = new Set(hallDepartments.map(d => String(d).toLowerCase()));
+    const alreadyAssignedHere = workingAssignments.filter(
+      a => a.examId === exam.id && a.hallId === hall.id
+    );
+    const missingCount = Math.max(0, requiredInvigilators - alreadyAssignedHere.length);
+    const newlyPickedHere = [];
+
+    for (let k = 0; k < missingCount; k += 1) {
+      const assignedNamesHere = new Set(
+        [...alreadyAssignedHere, ...newlyPickedHere].map(a => String(a.facultyName || '').toLowerCase())
+      );
+
+      // Filter eligible non-conflicting faculty members
+      const candidates = roster.filter(fac => {
+        const fKey = fac.name.toLowerCase();
+        if (assignedNamesHere.has(fKey)) return false;
+        return !isFacultyBusyDuringExam({
+          facultyName: fac.name,
+          targetExam: exam,
+          targetHallId: hall.id,
+          assignments: workingAssignments,
+          exams
+        });
+      });
+
+      if (candidates.length === 0) break;
+
+      // Score: prioritize lowest workload for fair distribution, then avoid assigning same department as students in hall
+      candidates.sort((a, b) => {
+        const wA = workloadMap.get(a.name.toLowerCase()) || 0;
+        const wB = workloadMap.get(b.name.toLowerCase()) || 0;
+        if (wA !== wB) return wA - wB;
+        const sameDeptA = deptSet.has(String(a.department || '').toLowerCase()) ? 1 : 0;
+        const sameDeptB = deptSet.has(String(b.department || '').toLowerCase()) ? 1 : 0;
+        if (sameDeptA !== sameDeptB) return sameDeptA - sameDeptB;
+        return String(a.name).localeCompare(String(b.name));
+      });
+
+      const chosen = candidates[0];
+      const dutyIndex = alreadyAssignedHere.length + newlyPickedHere.length;
+      const newDuty = {
+        id: makeUniqueId('INVIG'),
+        examId: exam.id,
+        examName: exam.name,
+        subjectCode: exam.subjectCode,
+        subjectName: exam.subjectName,
+        date: exam.date,
+        startTime: exam.startTime,
+        endTime: exam.endTime,
+        reportingTime: computeReportingTime(exam.startTime, 20),
+        hallId: hall.id,
+        hallName: hall.name,
+        hallNumber: hall.hallNumber,
+        building: hall.building || 'Academic Block A',
+        studentCount,
+        hallDepartments,
+        facultyId: chosen.id,
+        facultyName: chosen.name,
+        facultyEmail: chosen.email,
+        facultyAllEmails: chosen.allEmails,
+        facultyDepartment: chosen.department,
+        sameDepartmentAssigned: deptSet.has(String(chosen.department || '').toLowerCase()),
+        roleLabel: dutyIndex === 0 ? 'Chief Invigilator' : 'Assistant Invigilator',
+        assignedBy: actorUser.name,
+        assignedAt: new Date().toISOString(),
+        assignmentMode: 'auto'
+      };
+
+      workingAssignments.push(newDuty);
+      newlyPickedHere.push(newDuty);
+      addedAssignments.push(newDuty);
+      workloadMap.set(chosen.name.toLowerCase(), (workloadMap.get(chosen.name.toLowerCase()) || 0) + 1);
+    }
+
+    const totalAssignedHere = alreadyAssignedHere.length + newlyPickedHere.length;
+    const deficit = Math.max(0, requiredInvigilators - totalAssignedHere);
+    const allAssignedHere = [...alreadyAssignedHere, ...newlyPickedHere];
+
+    let status = 'Unassigned';
+    if (totalAssignedHere >= requiredInvigilators) status = 'Assigned';
+    else if (totalAssignedHere > 0) status = 'Partially Assigned';
+
+    if (deficit > 0) {
+      shortages.push({
+        slotKey: slot.slotKey,
+        examName: exam.name,
+        date: exam.date,
+        time: `${exam.startTime}–${exam.endTime}`,
+        hallLabel: `Hall ${hall.hallNumber} (${hall.name})`,
+        studentCount,
+        required: requiredInvigilators,
+        assigned: totalAssignedHere,
+        shortage: deficit
+      });
+    }
+
+    slotPreviews.push({
+      slotKey: slot.slotKey,
+      exam,
+      hall,
+      studentCount,
+      hallDepartments,
+      requiredInvigilators,
+      assignedFaculty: allAssignedHere,
+      newlyAddedCount: newlyPickedHere.length,
+      preservedCount: alreadyAssignedHere.length,
+      shortage: deficit,
+      status
+    });
+  }
+
+  const conflictCheck = findInvigilationConflicts(workingAssignments, exams);
+
+  return {
+    ok: true,
+    proposedAssignments: workingAssignments,
+    addedAssignments,
+    slotPreviews,
+    shortages,
+    existingManualCount,
+    existingAutoCount,
+    preserveManual,
+    studentsPerInvigilator,
+    conflictCount: conflictCheck.conflicts.length
+  };
+}
+
+function assignManualInvigilatorAction({
+  examId,
+  hallId,
+  facultyPersonId,
+  replaceAssignmentId = null,
+  allowOverRatio = false,
+  exams,
+  examHalls,
+  examAllocations,
+  people,
+  existingAssignments,
+  studentsPerInvigilator = DEFAULT_STUDENTS_PER_INVIGILATOR,
+  actorUser
+}) {
+  if (!actorUser || actorUser.role !== 'Admin') {
+    return { ok: false, error: 'Permission denied: only administrators can assign or change hall invigilators.' };
+  }
+  const exam = exams.find(e => e.id === examId);
+  if (!exam) return { ok: false, error: 'Examination not found.' };
+  if (exam.allocationStatus === 'Cancelled' || exam.allocationStatus === 'Completed') {
+    return { ok: false, error: `Cannot assign invigilators to a ${exam.allocationStatus.toLowerCase()} examination.` };
+  }
+  const hall = examHalls.find(h => h.id === hallId);
+  if (!hall) return { ok: false, error: 'Examination hall not found.' };
+
+  const roster = getAvailableFacultyRoster(people);
+  const chosen = roster.find(f => f.id === facultyPersonId || String(f.personId) === String(facultyPersonId));
+  if (!chosen) return { ok: false, error: 'Selected faculty member was not found.' };
+  if (!chosen.isAvailable) {
+    return { ok: false, error: `${chosen.name} is currently marked unavailable and cannot be assigned.` };
+  }
+
+  const hallAllocs = deduplicateExamAllocations(
+    examAllocations.filter(a => a.examId === examId && a.hallId === hallId),
+    examHalls
+  );
+  const studentCount = hallAllocs.length;
+  const requiredCount = computeRequiredInvigilators(studentCount, studentsPerInvigilator);
+  const hallDepartments = Array.from(new Set(hallAllocs.map(a => a.department).filter(Boolean)));
+
+  const otherAssignments = replaceAssignmentId
+    ? existingAssignments.filter(a => a.id !== replaceAssignmentId)
+    : existingAssignments;
+
+  const duplicateInSameHall = otherAssignments.some(
+    a => a.examId === examId && a.hallId === hallId && a.facultyName.toLowerCase() === chosen.name.toLowerCase()
+  );
+  if (duplicateInSameHall) {
+    return { ok: false, error: `${chosen.name} is already assigned to Hall ${hall.hallNumber} for this examination.` };
+  }
+
+  if (isFacultyBusyDuringExam({
+    facultyName: chosen.name,
+    targetExam: exam,
+    targetHallId: hallId,
+    assignments: otherAssignments,
+    exams
+  })) {
+    return {
+      ok: false,
+      error: `Timing conflict: ${chosen.name} is already assigned to another examination hall during ${exam.date} (${exam.startTime}–${exam.endTime}).`
+    };
+  }
+
+  const currentInHallCount = otherAssignments.filter(a => a.examId === examId && a.hallId === hallId).length;
+  if (!replaceAssignmentId && requiredCount > 0 && currentInHallCount >= requiredCount && !allowOverRatio) {
+    return {
+      ok: false,
+      needsOverride: true,
+      error: `Hall ${hall.hallNumber} already meets its ratio requirement (${requiredCount} invigilator(s) for ${studentCount} student(s)). Enable Admin Override to add extra faculty.`
+    };
+  }
+
+  const previousDuty = replaceAssignmentId ? existingAssignments.find(a => a.id === replaceAssignmentId) : null;
+  const newDuty = {
+    id: replaceAssignmentId || makeUniqueId('INVIG'),
+    examId: exam.id,
+    examName: exam.name,
+    subjectCode: exam.subjectCode,
+    subjectName: exam.subjectName,
+    date: exam.date,
+    startTime: exam.startTime,
+    endTime: exam.endTime,
+    reportingTime: computeReportingTime(exam.startTime, 20),
+    hallId: hall.id,
+    hallName: hall.name,
+    hallNumber: hall.hallNumber,
+    building: hall.building || 'Academic Block A',
+    studentCount,
+    hallDepartments,
+    facultyId: chosen.id,
+    facultyName: chosen.name,
+    facultyEmail: chosen.email,
+    facultyAllEmails: chosen.allEmails,
+    facultyDepartment: chosen.department,
+    sameDepartmentAssigned: hallDepartments.some(d => String(d).toLowerCase() === String(chosen.department || '').toLowerCase()),
+    roleLabel: previousDuty?.roleLabel || (currentInHallCount === 0 ? 'Chief Invigilator' : 'Assistant Invigilator'),
+    assignedBy: actorUser.name,
+    assignedAt: new Date().toISOString(),
+    assignmentMode: 'manual'
+  };
+
+  const nextAssignments = replaceAssignmentId
+    ? existingAssignments.map(a => (a.id === replaceAssignmentId ? newDuty : a))
+    : [...existingAssignments, newDuty];
+
+  return { ok: true, duty: newDuty, replacedDuty: previousDuty, nextAssignments };
+}
+
 function validateStoredSession(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const matched = DEMO_USERS.find(
@@ -2761,6 +3299,32 @@ function App() {
       return seedExamAllocations;
     }
   });
+  const [invigilationAssignments, setInvigilationAssignments] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-invigilation');
+      return saved ? JSON.parse(saved) : seedInvigilationAssignments;
+    } catch {
+      return seedInvigilationAssignments;
+    }
+  });
+  const [invigilatorRatio, setInvigilatorRatio] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-invigilation-ratio');
+      const n = Number(saved);
+      return Number.isFinite(n) && n > 0 ? n : DEFAULT_STUDENTS_PER_INVIGILATOR;
+    } catch {
+      return DEFAULT_STUDENTS_PER_INVIGILATOR;
+    }
+  });
+  const [invigilationHistory, setInvigilationHistory] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-invigilation-history');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [invigilationPreview, setInvigilationPreview] = useState(null);
   const [examAllocating, setExamAllocating] = useState(false);
   const [query, setQuery] = useState('');
   const [showAdd, setShowAdd] = useState(false);
@@ -2969,6 +3533,31 @@ function App() {
   const persistExamAllocations = (next) => {
     setExamAllocations(next);
     localStorage.setItem('smarttime-exam-allocations', JSON.stringify(next));
+  };
+
+  const persistInvigilation = (next) => {
+    setInvigilationAssignments(next);
+    localStorage.setItem('smarttime-invigilation', JSON.stringify(next));
+  };
+
+  const persistInvigilatorRatio = (nextRatio) => {
+    const clean = Math.max(1, Math.min(200, Math.round(Number(nextRatio) || DEFAULT_STUDENTS_PER_INVIGILATOR)));
+    setInvigilatorRatio(clean);
+    localStorage.setItem('smarttime-invigilation-ratio', String(clean));
+    notify(`Invigilator ratio updated to 1 invigilator per ${clean} students.`);
+  };
+
+  const appendInvigilationHistory = (entry) => {
+    const item = {
+      id: makeUniqueId('INVLOG'),
+      timestamp: new Date().toISOString(),
+      ...entry
+    };
+    setInvigilationHistory(prev => {
+      const next = [item, ...prev].slice(0, 50);
+      localStorage.setItem('smarttime-invigilation-history', JSON.stringify(next));
+      return next;
+    });
   };
 
   const pushNotifications = (newItems) => {
@@ -3667,6 +4256,7 @@ function App() {
             };
           }));
         }
+        persistInvigilation(invigilationAssignments.filter(a => a.hallId !== hall.id));
         setConfirmDialog(null);
         notify(`Hall ${hall.hallNumber} removed.`);
       }
@@ -3795,23 +4385,53 @@ function App() {
         persistExamAllocations(res.nextAllAllocations);
         persistExams(res.nextExams);
 
+        const notes = [];
         if (isCancel && res.removedAllocations?.length > 0) {
           const runToken = makeUniqueId('cancel');
-          const notes = res.removedAllocations.map(alloc => {
+          res.removedAllocations.forEach(alloc => {
             const stu = students.find(s => s.id === alloc.studentId);
-            return createNotificationRecord({
-              dedupeKey: `exam-cancel-${runToken}-${alloc.studentId}`,
-              type: 'exam_warning',
-              title: `Examination Cancelled · ${exam.name}`,
-              description: `${exam.subjectName} (${exam.date}) has been cancelled. Your seat assignment in Hall ${alloc.hallNumber} has been released.`,
-              targetRoles: ['Student'],
-              targetEmails: stu?.email ? [stu.email] : undefined,
-              targetDepartment: alloc.department,
-              targetBatch: alloc.batch
-            });
+            notes.push(
+              createNotificationRecord({
+                dedupeKey: `exam-cancel-${runToken}-${alloc.studentId}`,
+                type: 'exam_warning',
+                title: `Examination Cancelled · ${exam.name}`,
+                description: `${exam.subjectName} (${exam.date}) has been cancelled. Your seat assignment in Hall ${alloc.hallNumber} has been released.`,
+                targetRoles: ['Student'],
+                targetEmails: stu?.email ? [stu.email] : undefined,
+                targetDepartment: alloc.department,
+                targetBatch: alloc.batch
+              })
+            );
           });
-          pushNotifications(notes);
         }
+        if (isCancel) {
+          const cancelledDuties = invigilationAssignments.filter(a => a.examId === exam.id);
+          if (cancelledDuties.length > 0) {
+            persistInvigilation(invigilationAssignments.filter(a => a.examId !== exam.id));
+            const dutyCancelToken = makeUniqueId('invcancel');
+            cancelledDuties.forEach(d => {
+              notes.push(
+                createNotificationRecord({
+                  dedupeKey: `invig-cancel-${dutyCancelToken}-${d.id}`,
+                  type: 'exam_warning',
+                  title: `Invigilation Duty Cancelled · ${exam.name}`,
+                  description: `Your invigilation duty in Hall ${d.hallNumber} (${d.hallName}) on ${exam.date} (${exam.startTime}–${exam.endTime}) has been cancelled.`,
+                  targetRoles: ['Faculty'],
+                  targetEmails: d.facultyAllEmails?.length ? d.facultyAllEmails : (d.facultyEmail ? [d.facultyEmail] : undefined)
+                })
+              );
+            });
+            appendInvigilationHistory({
+              action: 'Duties Cancelled (Exam Cancelled)',
+              examId: exam.id,
+              examName: exam.name,
+              hallNumber: 'All',
+              details: `Released ${cancelledDuties.length} invigilation duty assignment(s).`,
+              actor: validateStoredSession(user)?.name || 'Admin'
+            });
+          }
+        }
+        if (notes.length > 0) pushNotifications(notes);
         notify(isCancel ? `"${exam.name}" cancelled and seats released.` : `"${exam.name}" marked as Completed.`);
       }
     });
@@ -3826,6 +4446,7 @@ function App() {
       onConfirm: () => {
         persistExams(exams.filter(e => e.id !== exam.id));
         persistExamAllocations(examAllocations.filter(a => a.examId !== exam.id));
+        persistInvigilation(invigilationAssignments.filter(a => a.examId !== exam.id));
         setConfirmDialog(null);
         notify(`Deleted "${exam.name}".`);
       }
@@ -3937,6 +4558,169 @@ function App() {
     return { ok: true };
   };
 
+  const openAutoAssignFacultyPreview = (preserveManual = true) => {
+    const verified = validateStoredSession(user);
+    const plan = planAutomaticFacultyAssignments({
+      exams,
+      examHalls,
+      examAllocations,
+      people,
+      existingAssignments: invigilationAssignments,
+      studentsPerInvigilator: invigilatorRatio,
+      preserveManual,
+      actorUser: verified
+    });
+    if (!plan.ok) {
+      notify(plan.error);
+      return plan;
+    }
+    setInvigilationPreview(plan);
+    return plan;
+  };
+
+  const applyInvigilationPreview = (planToApply) => {
+    const verified = validateStoredSession(user);
+    if (!verified || verified.role !== 'Admin') {
+      notify('Permission denied: only administrators can apply invigilation assignments.');
+      return { ok: false };
+    }
+    if (!planToApply?.ok) return { ok: false };
+
+    persistInvigilation(planToApply.proposedAssignments);
+    setInvigilationPreview(null);
+
+    const runToken = makeUniqueId('inv');
+    const notes = planToApply.addedAssignments.map(d =>
+      createNotificationRecord({
+        dedupeKey: `invig-auto-${runToken}-${d.id}`,
+        type: 'exam',
+        title: `Invigilation Duty Assigned · ${d.examName}`,
+        description: `${d.subjectCode} (${d.subjectName}) on ${d.date} · Report by ${d.reportingTime} (Exam ${d.startTime}–${d.endTime}) · ${d.building}, Hall ${d.hallNumber} (${d.hallName}) · ${d.studentCount} students (${d.roleLabel}).`,
+        targetRoles: ['Faculty'],
+        targetEmails: d.facultyAllEmails?.length ? d.facultyAllEmails : (d.facultyEmail ? [d.facultyEmail] : undefined)
+      })
+    );
+
+    if (planToApply.shortages.length > 0) {
+      notes.push(
+        createNotificationRecord({
+          dedupeKey: `invig-shortage-${runToken}`,
+          type: 'exam_warning',
+          title: `Invigilator Staffing Shortage (${planToApply.shortages.length} hall slot${planToApply.shortages.length === 1 ? '' : 's'})`,
+          description: planToApply.shortages
+            .map(s => `${s.examName} · ${s.hallLabel} (${s.assigned}/${s.required} assigned, ${s.shortage} short)`)
+            .join('; '),
+          targetRoles: ['Admin']
+        })
+      );
+    }
+
+    if (notes.length > 0) pushNotifications(notes);
+
+    appendInvigilationHistory({
+      action: planToApply.preserveManual ? 'Auto Assign Faculty' : 'Regenerate All Assignments',
+      examId: 'ALL',
+      examName: `${planToApply.slotPreviews.length} Hall Slot(s)`,
+      hallNumber: 'Multiple',
+      details: `Assigned ${planToApply.addedAssignments.length} invigilator slot(s) at 1:${planToApply.studentsPerInvigilator} ratio${planToApply.shortages.length ? ` (${planToApply.shortages.length} shortage notice)` : ''}.`,
+      actor: verified.name
+    });
+
+    if (planToApply.shortages.length > 0) {
+      notify(`Applied ${planToApply.addedAssignments.length} invigilator assignment(s). ${planToApply.shortages.length} hall(s) have staffing shortages.`);
+    } else {
+      notify('Faculty Invigilation Assignments Applied Successfully!');
+    }
+    return { ok: true };
+  };
+
+  const assignManualInvigilator = (payload) => {
+    const verified = validateStoredSession(user);
+    const res = assignManualInvigilatorAction({
+      ...payload,
+      exams,
+      examHalls,
+      examAllocations,
+      people,
+      existingAssignments: invigilationAssignments,
+      studentsPerInvigilator: invigilatorRatio,
+      actorUser: verified
+    });
+    if (!res.ok) return res;
+
+    persistInvigilation(res.nextAssignments);
+    const d = res.duty;
+    const notes = [
+      createNotificationRecord({
+        dedupeKey: `invig-man-${makeUniqueId('im')}`,
+        type: 'exam',
+        title: res.replacedDuty ? `Invigilation Duty Updated · ${d.examName}` : `Invigilation Duty Assigned · ${d.examName}`,
+        description: `${d.subjectCode} on ${d.date} · Report by ${d.reportingTime} (Exam ${d.startTime}–${d.endTime}) · ${d.building}, Hall ${d.hallNumber} (${d.hallName}) · ${d.studentCount} students.`,
+        targetRoles: ['Faculty'],
+        targetEmails: d.facultyAllEmails?.length ? d.facultyAllEmails : (d.facultyEmail ? [d.facultyEmail] : undefined)
+      })
+    ];
+    if (res.replacedDuty && res.replacedDuty.facultyName !== d.facultyName) {
+      const oldD = res.replacedDuty;
+      notes.push(
+        createNotificationRecord({
+          dedupeKey: `invig-rep-${makeUniqueId('ir')}`,
+          type: 'exam_warning',
+          title: `Invigilation Duty Reassigned · ${oldD.examName}`,
+          description: `Your invigilation duty in Hall ${oldD.hallNumber} on ${oldD.date} (${oldD.startTime}–${oldD.endTime}) was reassigned by Admin.`,
+          targetRoles: ['Faculty'],
+          targetEmails: oldD.facultyAllEmails?.length ? oldD.facultyAllEmails : (oldD.facultyEmail ? [oldD.facultyEmail] : undefined)
+        })
+      );
+    }
+    pushNotifications(notes);
+
+    appendInvigilationHistory({
+      action: res.replacedDuty ? 'Faculty Duty Changed' : 'Manual Invigilator Added',
+      examId: d.examId,
+      examName: d.examName,
+      hallNumber: d.hallNumber,
+      details: res.replacedDuty
+        ? `${res.replacedDuty.facultyName} → ${d.facultyName} in Hall ${d.hallNumber}.`
+        : `Assigned ${d.facultyName} (${d.roleLabel}) to Hall ${d.hallNumber}.`,
+      actor: verified.name
+    });
+    notify(`${d.facultyName} assigned to Hall ${d.hallNumber}.`);
+    return res;
+  };
+
+  const requestRemoveInvigilator = (duty) => {
+    if (!requireAdminRole('remove invigilator assignments')) return;
+    setConfirmDialog({
+      title: 'Remove Invigilator Duty',
+      message: `Remove ${duty.facultyName} from Hall ${duty.hallNumber} (${duty.examName} on ${duty.date})?`,
+      confirmLabel: 'Remove Duty',
+      onConfirm: () => {
+        persistInvigilation(invigilationAssignments.filter(a => a.id !== duty.id));
+        setConfirmDialog(null);
+        pushNotifications([
+          createNotificationRecord({
+            dedupeKey: `invig-rm-${makeUniqueId('irm')}`,
+            type: 'exam_warning',
+            title: `Invigilation Duty Removed · ${duty.examName}`,
+            description: `Your invigilation duty for Hall ${duty.hallNumber} (${duty.hallName}) on ${duty.date} (${duty.startTime}–${duty.endTime}) was removed by Admin.`,
+            targetRoles: ['Faculty'],
+            targetEmails: duty.facultyAllEmails?.length ? duty.facultyAllEmails : (duty.facultyEmail ? [duty.facultyEmail] : undefined)
+          })
+        ]);
+        appendInvigilationHistory({
+          action: 'Invigilator Removed',
+          examId: duty.examId,
+          examName: duty.examName,
+          hallNumber: duty.hallNumber,
+          details: `Removed ${duty.facultyName} from Hall ${duty.hallNumber}.`,
+          actor: validateStoredSession(user)?.name || 'Admin'
+        });
+        notify(`Removed ${duty.facultyName} from Hall ${duty.hallNumber}.`);
+      }
+    });
+  };
+
   const route = parseRoute(pathname);
   const verifiedUser = validateStoredSession(user);
 
@@ -4020,6 +4804,7 @@ function App() {
               { name: 'Timetable', label: 'My Timetable', icon: CalendarDays },
               { name: 'Attendance', label: 'Student Attendance', icon: ClipboardCheck },
               { name: 'Examinations', label: 'Examinations', icon: Award },
+              { name: 'My Examination Duties', label: 'My Examination Duties', icon: UserCheck },
               { name: 'Academic Tasks', label: 'Academic Tasks', icon: ListChecks },
               { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
               { name: 'Lost & Found', label: 'Lost & Found', icon: PackageSearch },
@@ -4368,6 +5153,10 @@ function App() {
               examAllocations={examAllocations}
               students={students}
               subjects={subjects}
+              people={people}
+              invigilationAssignments={invigilationAssignments}
+              invigilatorRatio={invigilatorRatio}
+              invigilationHistory={invigilationHistory}
               query={query}
               examAllocating={examAllocating}
               onSaveExam={saveExamRecord}
@@ -4378,6 +5167,10 @@ function App() {
               onReassignSeat={reassignStudentSeat}
               onRemoveStudent={requestRemoveStudentFromExam}
               onChangeExamStatus={requestChangeExamStatus}
+              onUpdateInvigilatorRatio={persistInvigilatorRatio}
+              onOpenAutoAssignFaculty={openAutoAssignFacultyPreview}
+              onAssignManualInvigilator={assignManualInvigilator}
+              onRemoveInvigilator={requestRemoveInvigilator}
               onNotify={notify}
             />
           )}
@@ -4390,6 +5183,15 @@ function App() {
               subjects={subjects}
               people={people}
               query={query}
+            />
+          )}
+          {safeActive === 'My Examination Duties' && isFaculty && (
+            <FacultyDutiesView
+              user={verifiedUser}
+              exams={exams}
+              examHalls={examHalls}
+              examAllocations={examAllocations}
+              invigilationAssignments={invigilationAssignments}
             />
           )}
           {safeActive === 'My Examination Details' && isStudent && (
@@ -4412,6 +5214,14 @@ function App() {
             <p>Balancing departments, separating consecutive roll numbers, and checking overlapping exam schedules.</p>
           </div>
         </div>
+      )}
+      {invigilationPreview && isAdmin && (
+        <InvigilationPreviewModal
+          plan={invigilationPreview}
+          onTogglePreserve={(nextVal) => openAutoAssignFacultyPreview(nextVal)}
+          onClose={() => setInvigilationPreview(null)}
+          onConfirm={() => applyInvigilationPreview(invigilationPreview)}
+        />
       )}
       {showAdd && isAdmin && (
         <AddModal
@@ -8245,12 +9055,23 @@ function ExamSeatingGrid({ exam, hall, hallAllocations, sectionPalette, conflict
   );
 }
 
+function getInvigStatusBadgeClass(status) {
+  if (status === 'Assigned') return 'tone-green';
+  if (status === 'Partially Assigned') return 'tone-yellow';
+  if (status === 'Conflict Detected') return 'tone-red';
+  return 'tone-neutral';
+}
+
 function AdminExaminationView({
   exams,
   examHalls,
   examAllocations,
   students,
   subjects,
+  people = [],
+  invigilationAssignments = [],
+  invigilatorRatio = DEFAULT_STUDENTS_PER_INVIGILATOR,
+  invigilationHistory = [],
   query,
   examAllocating,
   onSaveExam,
@@ -8261,6 +9082,10 @@ function AdminExaminationView({
   onReassignSeat,
   onRemoveStudent,
   onChangeExamStatus,
+  onUpdateInvigilatorRatio,
+  onOpenAutoAssignFaculty,
+  onAssignManualInvigilator,
+  onRemoveInvigilator,
   onNotify
 }) {
   const [tab, setTab] = useState('exams');
@@ -8269,11 +9094,25 @@ function AdminExaminationView({
   const [examModal, setExamModal] = useState(null);
   const [hallModal, setHallModal] = useState(null);
   const [reassignTarget, setReassignTarget] = useState(null);
+  const [manualInvigModal, setManualInvigModal] = useState(null);
+  const [ratioDraft, setRatioDraft] = useState(() => String(invigilatorRatio));
   const [searchText, setSearchText] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
   const [semFilter, setSemFilter] = useState('All');
   const [hallFilter, setHallFilter] = useState('All');
   const [highlightedSectionKey, setHighlightedSectionKey] = useState('');
+
+  const invigMetrics = useMemo(
+    () => calculateInvigilationDashboardMetrics({
+      exams,
+      examHalls,
+      examAllocations,
+      people,
+      assignments: invigilationAssignments,
+      studentsPerInvigilator: invigilatorRatio
+    }),
+    [exams, examHalls, examAllocations, people, invigilationAssignments, invigilatorRatio]
+  );
 
   const activeExam = exams.find(e => e.id === selectedExamId) || exams[0] || null;
   const overview = useMemo(
@@ -8455,6 +9294,9 @@ function AdminExaminationView({
           </button>
           <button type="button" className={tab === 'seating' ? 'active' : ''} onClick={() => setTab('seating')}>
             Seating Layouts &amp; Reports
+          </button>
+          <button type="button" className={tab === 'invigilation' ? 'active' : ''} onClick={() => setTab('invigilation')}>
+            Faculty Invigilation Management
           </button>
         </div>
         {activeExam && (
@@ -8861,6 +9703,254 @@ function AdminExaminationView({
         </>
       )}
 
+      {tab === 'invigilation' && (
+        <div className="invigilation-section">
+          <div className="panel invig-action-bar">
+            <div className="invig-ratio-box">
+              <div>
+                <b>Invigilator-to-Student Ratio</b>
+                <small>Configurable staffing rule (1 invigilator per N allocated students per hall)</small>
+              </div>
+              <div className="invig-ratio-inputs">
+                <span>1 :</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="200"
+                  value={ratioDraft}
+                  onChange={e => setRatioDraft(e.target.value)}
+                  aria-label="Students per invigilator"
+                />
+                <span>students</span>
+                <button
+                  type="button"
+                  className="outline-btn tiny-action-btn"
+                  onClick={() => onUpdateInvigilatorRatio?.(ratioDraft)}
+                >
+                  Apply Ratio
+                </button>
+              </div>
+            </div>
+            <div className="invig-auto-actions">
+              {invigilationAssignments.length > 0 && (
+                <button
+                  type="button"
+                  className="outline-btn"
+                  onClick={() => onOpenAutoAssignFaculty?.(false)}
+                >
+                  <Shuffle size={14} /> Regenerate All
+                </button>
+              )}
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => onOpenAutoAssignFaculty?.(true)}
+              >
+                <WandSparkles size={15} /> Auto Assign Faculty
+              </button>
+            </div>
+          </div>
+
+          <div className="invig-kpi-grid">
+            <div className="stat-card">
+              <div className="stat-label">Scheduled Exams</div>
+              <div className="stat-value">{invigMetrics.totalExaminations}</div>
+              <div className="stat-trend">{invigMetrics.allocatedHallsCount} hall slot(s) staffed/active</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-label">Examination Halls</div>
+              <div className="stat-value">{invigMetrics.totalHalls}</div>
+              <div className="stat-trend">{invigMetrics.unassignedHallsCount} unassigned hall slot(s)</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-label">Faculty Available</div>
+              <div className="stat-value">{invigMetrics.totalFacultyAvailable}</div>
+              <div className="stat-trend">{invigMetrics.roster.filter(f => !f.isAvailable).length} unavailable</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-label">Faculty Assigned</div>
+              <div className="stat-value">{invigMetrics.totalFacultyAssigned}</div>
+              <div className="stat-trend">{invigMetrics.filledRequiredSlots}/{invigMetrics.totalRequiredSlots} duty slots filled</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-label">Unassigned Halls</div>
+              <div className="stat-value">{invigMetrics.unassignedHallsCount}</div>
+              <div className="stat-trend">{invigMetrics.conflicts.length} conflict(s) detected</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-label">Completion</div>
+              <div className="stat-value">{invigMetrics.completionPercentage}%</div>
+              <div className={`att-progress tone-${invigMetrics.completionPercentage >= 100 ? 'green' : invigMetrics.completionPercentage >= 50 ? 'yellow' : 'red'}`} style={{ marginTop: 6 }}>
+                <i style={{ width: `${Math.min(100, invigMetrics.completionPercentage)}%` }} />
+              </div>
+            </div>
+          </div>
+
+          {invigMetrics.conflicts.length > 0 && (
+            <div className="timetable-conflict-banner" role="alert">
+              <AlertTriangle size={18} />
+              <div className="timetable-conflict-copy">
+                <b>Invigilation Overlap Conflict Detected ({invigMetrics.conflicts.length})</b>
+                <span>
+                  {invigMetrics.conflicts.map(c => `${c.facultyName} assigned to ${c.hallA} (${c.examA}) & ${c.hallB} (${c.examB}) on ${c.date}`).join('; ')}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div className="panel table-panel" style={{ marginBottom: 18 }}>
+            <div className="panel-head" style={{ padding: '16px 18px 8px' }}>
+              <div>
+                <h3>Hall-wise Invigilation Assignments</h3>
+                <p>Staffing requirements calculated automatically using 1:{invigilatorRatio} invigilator-to-student ratio.</p>
+              </div>
+              <span className="soft-badge">{invigMetrics.slots.length} Hall Slot(s)</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>EXAM</th>
+                  <th>DATE &amp; TIME</th>
+                  <th>HALL</th>
+                  <th>STUDENTS</th>
+                  <th>ASSIGNED FACULTY</th>
+                  <th>STATUS</th>
+                  <th>ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invigMetrics.slots.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="empty-cell">
+                      No allocated examination halls found yet. Allocate students to halls first, then click &ldquo;Auto Assign Faculty&rdquo;.
+                    </td>
+                  </tr>
+                ) : (
+                  invigMetrics.slots.map(slot => (
+                    <tr key={slot.slotKey}>
+                      <td>
+                        <b>{slot.exam.name}</b>
+                        <span className="table-sub">{slot.exam.subjectCode} · {slot.exam.subjectName}</span>
+                      </td>
+                      <td>
+                        <b>{slot.exam.date}</b>
+                        <span className="table-sub">{slot.exam.startTime} – {slot.exam.endTime} (Report {computeReportingTime(slot.exam.startTime, 20)})</span>
+                      </td>
+                      <td>
+                        <b>Hall {slot.hall.hallNumber} ({slot.hall.name})</b>
+                        <span className="table-sub">{slot.hall.building || 'Academic Block A'}</span>
+                      </td>
+                      <td>
+                        <b>{slot.studentCount}</b>
+                        <span className="table-sub">Needs {slot.requiredInvigilators} invig.</span>
+                      </td>
+                      <td>
+                        {slot.assignedFaculty.length === 0 ? (
+                          <span className="table-sub">None assigned</span>
+                        ) : (
+                          <div className="invig-assigned-chips">
+                            {slot.assignedFaculty.map(duty => (
+                              <div className="invig-duty-pill" key={duty.id}>
+                                <span>
+                                  <b>{duty.facultyName}</b> <small>({duty.facultyDepartment} · {duty.assignmentMode})</small>
+                                </span>
+                                <div className="invig-pill-btns">
+                                  <button
+                                    type="button"
+                                    title="Change faculty member"
+                                    onClick={() => setManualInvigModal({ slot, replaceDuty: duty })}
+                                  >
+                                    <Pencil size={11} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Remove faculty assignment"
+                                    onClick={() => onRemoveInvigilator?.(duty)}
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`task-status-badge ${getInvigStatusBadgeClass(slot.status)}`}>
+                          {slot.status}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="outline-btn tiny-action-btn"
+                          onClick={() => setManualInvigModal({ slot, replaceDuty: null })}
+                        >
+                          <Plus size={12} /> Assign Faculty
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="content-grid">
+            <div className="panel">
+              <div className="panel-head">
+                <div>
+                  <h3>Faculty Availability &amp; Workload</h3>
+                  <p>Live duty counts across non-cancelled exams</p>
+                </div>
+              </div>
+              {invigMetrics.roster.length === 0 ? (
+                <div className="empty-state-inline">No faculty members found in People directory.</div>
+              ) : (
+                invigMetrics.roster.map(fac => (
+                  <div className="att-breakdown-row" key={fac.id}>
+                    <div className="att-breakdown-meta">
+                      <b>{fac.name}</b>
+                      <small>{fac.department} · {fac.email}</small>
+                    </div>
+                    <div className="invig-workload-right">
+                      <span className={`att-pill ${fac.isAvailable ? 'tone-green' : 'tone-red'}`}>
+                        {fac.isAvailable ? 'Available' : 'Unavailable'}
+                      </span>
+                      <span className="soft-badge">{fac.dutyCount} {fac.dutyCount === 1 ? 'duty' : 'duties'}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="panel">
+              <div className="panel-head">
+                <div>
+                  <h3>Invigilation Assignment History</h3>
+                  <p>Recent automatic &amp; manual duty updates</p>
+                </div>
+              </div>
+              {invigilationHistory.length === 0 ? (
+                <div className="empty-state-inline">No invigilation assignments recorded yet.</div>
+              ) : (
+                invigilationHistory.slice(0, 8).map(log => {
+                  const dt = formatDateTimeLabel(log.timestamp);
+                  return (
+                    <div className="att-breakdown-row" key={log.id}>
+                      <div className="att-breakdown-meta">
+                        <b>{log.action} · {log.examName}</b>
+                        <small>{log.details} — by {log.actor} ({dt.date} {dt.time})</small>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {examModal && (
         <ExamFormModal
           initialExam={examModal.exam}
@@ -8903,6 +9993,22 @@ function AdminExaminationView({
           onSave={(payload) => {
             const res = onReassignSeat?.(payload);
             if (res?.ok) setReassignTarget(null);
+            return res;
+          }}
+        />
+      )}
+
+      {manualInvigModal && (
+        <ManualInvigilatorModal
+          slot={manualInvigModal.slot}
+          replaceDuty={manualInvigModal.replaceDuty}
+          roster={invigMetrics.roster}
+          assignments={invigilationAssignments}
+          exams={exams}
+          onClose={() => setManualInvigModal(null)}
+          onSave={(payload) => {
+            const res = onAssignManualInvigilator?.(payload);
+            if (res?.ok) setManualInvigModal(null);
             return res;
           }}
         />
@@ -9593,6 +10699,311 @@ function StudentExaminationView({ user, student, exams, examHalls, examAllocatio
               </div>
             );
           })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ManualInvigilatorModal({ slot, replaceDuty, roster, assignments, exams, onClose, onSave }) {
+  const { exam, hall, requiredInvigilators, assignedFaculty } = slot;
+  const [facultyPersonId, setFacultyPersonId] = useState(() => {
+    const firstEligible = roster.find(
+      f => f.isAvailable && !isFacultyBusyDuringExam({ facultyName: f.name, targetExam: exam, targetHallId: hall.id, assignments, exams })
+    );
+    return firstEligible?.id || roster[0]?.id || '';
+  });
+  const [allowOverRatio, setAllowOverRatio] = useState(false);
+  const [err, setErr] = useState('');
+
+  const alreadyAtRatio = !replaceDuty && assignedFaculty.length >= requiredInvigilators;
+
+  const submit = (e) => {
+    e.preventDefault();
+    const res = onSave({
+      examId: exam.id,
+      hallId: hall.id,
+      facultyPersonId,
+      replaceAssignmentId: replaceDuty?.id || null,
+      allowOverRatio
+    });
+    if (res && !res.ok) setErr(res.error);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" onClick={e => e.stopPropagation()} onSubmit={submit}>
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">INVIGILATION ASSIGNMENT</span>
+            <h2>{replaceDuty ? 'Change Assigned Faculty' : 'Assign Hall Invigilator'}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X /></button>
+        </div>
+
+        <p className="muted-sub">
+          {exam.name} · Hall {hall.hallNumber} ({hall.name}) · {exam.date} ({exam.startTime}–{exam.endTime})
+        </p>
+
+        {err && <div className="error" role="alert"><AlertCircle size={15} /><span>{err}</span></div>}
+
+        <Field label="Select Faculty Member">
+          <select value={facultyPersonId} onChange={e => { setFacultyPersonId(e.target.value); setErr(''); }}>
+            {roster.map(fac => {
+              const busy = isFacultyBusyDuringExam({
+                facultyName: fac.name,
+                targetExam: exam,
+                targetHallId: hall.id,
+                assignments: replaceDuty ? assignments.filter(a => a.id !== replaceDuty.id) : assignments,
+                exams
+              });
+              const statusNote = !fac.isAvailable ? ' [Unavailable]' : busy ? ' [Timing Overlap]' : ` (${fac.dutyCount} duties)`;
+              return (
+                <option key={fac.id} value={fac.id} disabled={!fac.isAvailable || busy}>
+                  {fac.name} · {fac.department}{statusNote}
+                </option>
+              );
+            })}
+          </select>
+        </Field>
+
+        {alreadyAtRatio && (
+          <label className="remember" style={{ marginBottom: 14 }}>
+            <input
+              type="checkbox"
+              checked={allowOverRatio}
+              onChange={e => { setAllowOverRatio(e.target.checked); setErr(''); }}
+            />
+            <span>Admin Override: allow exceeding required ratio ({requiredInvigilators} invigilators)</span>
+          </label>
+        )}
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary-btn">
+            {replaceDuty ? 'Save Faculty Change' : 'Assign Invigilator'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function InvigilationPreviewModal({ plan, onTogglePreserve, onClose, onConfirm }) {
+  const { slotPreviews = [], addedAssignments = [], shortages = [], existingManualCount = 0, preserveManual = true, studentsPerInvigilator } = plan || {};
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal resolve-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">AUTO ASSIGN FACULTY PREVIEW</span>
+            <h2>Review Proposed Invigilation Duties</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X /></button>
+        </div>
+
+        <div className="resolve-summary-bar">
+          <div>
+            <span>Configured Ratio</span>
+            <b>1 : {studentsPerInvigilator}</b>
+          </div>
+          <div>
+            <span>New Assignments</span>
+            <b className="text-good">{addedAssignments.length}</b>
+          </div>
+          <div>
+            <span>Staffing Shortages</span>
+            <b className={shortages.length > 0 ? 'text-warn' : 'text-good'}>{shortages.length}</b>
+          </div>
+        </div>
+
+        {(existingManualCount > 0 || !preserveManual) && (
+          <label className="remember" style={{ marginBottom: 12 }}>
+            <input
+              type="checkbox"
+              checked={preserveManual}
+              onChange={e => onTogglePreserve?.(e.target.checked)}
+            />
+            <span>Preserve existing manual assignments ({existingManualCount} manual duty slot(s))</span>
+          </label>
+        )}
+
+        {shortages.length > 0 && (
+          <div className="timetable-conflict-banner" role="alert">
+            <AlertTriangle size={18} />
+            <div className="timetable-conflict-copy">
+              <b>Insufficient Available Faculty for {shortages.length} Hall Slot(s)</b>
+              <span>
+                {shortages.map(s => `${s.examName} · ${s.hallLabel} (${s.assigned}/${s.required} assigned, ${s.shortage} short)`).join('; ')}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="resolve-list">
+          {slotPreviews.map(slot => (
+            <div className="resolve-item" key={slot.slotKey}>
+              <div className="resolve-item-head">
+                <div>
+                  <b>{slot.exam.name} · Hall {slot.hall.hallNumber} ({slot.hall.name})</b>
+                  <small> · {slot.exam.date} {slot.exam.startTime}–{slot.exam.endTime} · {slot.studentCount} students (Needs {slot.requiredInvigilators})</small>
+                </div>
+                <span className={`task-status-badge ${getInvigStatusBadgeClass(slot.status)}`}>
+                  {slot.status}
+                </span>
+              </div>
+              <div className="invig-preview-names">
+                {slot.assignedFaculty.length === 0 ? (
+                  <small>No faculty available for this time slot.</small>
+                ) : (
+                  slot.assignedFaculty.map(d => (
+                    <span className="soft-badge" key={d.id}>
+                      {d.facultyName} ({d.facultyDepartment}{d.sameDepartmentAssigned ? ' · Same Dept Fallback' : ' · Cross-Dept'})
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="primary-btn" onClick={onConfirm}>
+            <CheckCircle2 size={15} /> Confirm &amp; Apply Assignments
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FacultyDutiesView({ user, exams, examHalls, examAllocations, invigilationAssignments }) {
+  const myDuties = useMemo(() => {
+    return invigilationAssignments
+      .filter(d => {
+        if (!isFacultyDutyMatchingUser(d, user)) return false;
+        const ex = exams.find(e => e.id === d.examId);
+        return !ex || ex.allocationStatus !== 'Cancelled';
+      })
+      .map(d => {
+        const ex = exams.find(e => e.id === d.examId);
+        const hall = examHalls.find(h => h.id === d.hallId);
+        const liveStudentsInHall = deduplicateExamAllocations(
+          examAllocations.filter(a => a.examId === d.examId && a.hallId === d.hallId),
+          examHalls
+        ).length;
+        return {
+          ...d,
+          examName: ex?.name || d.examName,
+          subjectCode: ex?.subjectCode || d.subjectCode,
+          subjectName: ex?.subjectName || d.subjectName,
+          date: ex?.date || d.date,
+          startTime: ex?.startTime || d.startTime,
+          endTime: ex?.endTime || d.endTime,
+          reportingTime: computeReportingTime(ex?.startTime || d.startTime, 20),
+          hallName: hall?.name || d.hallName,
+          hallNumber: hall?.hallNumber || d.hallNumber,
+          building: hall?.building || d.building || 'Academic Block A',
+          liveStudentCount: liveStudentsInHall > 0 ? liveStudentsInHall : d.studentCount,
+          examStatus: ex?.allocationStatus || 'Scheduled'
+        };
+      })
+      .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+  }, [invigilationAssignments, user, exams, examHalls, examAllocations]);
+
+  const totalStudentsSupervised = myDuties.reduce((s, d) => s + (d.liveStudentCount || 0), 0);
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="FACULTY INVIGILATION PORTAL · JCET"
+        title="My Examination Duties"
+        description={`Assigned examination hall invigilation schedule for ${user.name}.`}
+        action={
+          <span className="soft-badge">
+            <ShieldCheck size={13} /> Read-Only · Assigned by Exam Cell
+          </span>
+        }
+      />
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div className="stat-icon purple"><UserCheck size={18} /></div>
+          <div className="stat-label">Assigned Exam Duties</div>
+          <div className="stat-value">{myDuties.length}</div>
+          <div className="stat-trend">Active examination sessions</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon blue"><DoorOpen size={18} /></div>
+          <div className="stat-label">Assigned Halls</div>
+          <div className="stat-value">{new Set(myDuties.map(d => d.hallId)).size}</div>
+          <div className="stat-trend">JCET examination blocks</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon green"><Users size={18} /></div>
+          <div className="stat-label">Students in Halls</div>
+          <div className="stat-value">{totalStudentsSupervised}</div>
+          <div className="stat-trend">Allocated candidates</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon orange"><Clock3 size={18} /></div>
+          <div className="stat-label">Next Reporting Time</div>
+          <div className="stat-value" style={{ fontSize: 17 }}>{myDuties[0] ? `${myDuties[0].reportingTime}` : '—'}</div>
+          <div className="stat-trend">{myDuties[0] ? `${myDuties[0].date} · Hall ${myDuties[0].hallNumber}` : 'No upcoming duty'}</div>
+        </div>
+      </div>
+
+      {myDuties.length === 0 ? (
+        <div className="panel empty-state-panel">
+          <UserCheck size={28} />
+          <b>No examination invigilation duties assigned yet</b>
+          <p>When the JCET Examination Cell assigns you to an examination hall, your duty schedule and reporting time will appear here.</p>
+        </div>
+      ) : (
+        <div className="exam-list-grid">
+          {myDuties.map(duty => (
+            <div className="panel exam-card" key={duty.id}>
+              <div className="exam-card-head">
+                <div>
+                  <span className="eyebrow">{duty.subjectCode} · {duty.roleLabel}</span>
+                  <h3>{duty.examName}</h3>
+                  <p>{duty.subjectName}</p>
+                </div>
+                <span className="task-status-badge tone-green">Duty Confirmed</span>
+              </div>
+
+              <div className="student-seat-ticket">
+                <div>
+                  <span>Examination Date</span>
+                  <b>{duty.date}</b>
+                </div>
+                <div>
+                  <span>Reporting Time</span>
+                  <b className="seat-highlight">{duty.reportingTime} (20 min prior)</b>
+                </div>
+                <div>
+                  <span>Exam Timing</span>
+                  <b>{duty.startTime} – {duty.endTime}</b>
+                </div>
+                <div>
+                  <span>Students in Hall</span>
+                  <b>{duty.liveStudentCount} candidates</b>
+                </div>
+                <div>
+                  <span>Assigned Hall Name</span>
+                  <b>{duty.hallName}</b>
+                </div>
+                <div>
+                  <span>Hall Number &amp; Building</span>
+                  <b>Hall {duty.hallNumber} · {duty.building}</b>
+                </div>
+                <small className="ticket-note">
+                  Invigilation Duty: Verify student hall tickets &amp; USN seating against section-separated hall layout. Report to {duty.building}, Hall {duty.hallNumber} by {duty.reportingTime}.
+                </small>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </>
