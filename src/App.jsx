@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard, CalendarDays, Users, GraduationCap, BookOpen, DoorOpen,
   Search, Plus, Download, Sparkles, Clock3, AlertTriangle,
@@ -8,7 +8,8 @@ import {
   Bell, Lock, UserCheck, BookOpenCheck, Compass, ClipboardCheck,
   Megaphone, CheckCheck, CalendarRange, AlertCircle, Info, Send,
   Filter, TrendingUp, History, Check, XCircle, ListChecks,
-  PackageSearch, Upload, Image, MapPin, Tag, ShieldAlert, FileCheck2, MessageSquare
+  PackageSearch, Upload, Image, MapPin, Tag, ShieldAlert, FileCheck2, MessageSquare,
+  LayoutGrid, Printer, Loader2, FileSpreadsheet, Award, Shuffle
 } from 'lucide-react';
 
 const DEMO_USERS = [
@@ -30,9 +31,9 @@ const LOGIN_PATHS = {
 };
 
 const ROLE_ALLOWED_PAGES = {
-  Student: ['Overview', 'Timetable', 'Attendance', 'Announcements', 'Lost & Found', 'Notifications'],
-  Faculty: ['Overview', 'Timetable', 'Attendance', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Subjects'],
-  Admin: ['Overview', 'Timetable', 'Schedule builder', 'People', 'Subjects', 'Classrooms', 'Attendance', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Reports']
+  Student: ['Overview', 'Timetable', 'Attendance', 'My Examination Details', 'Announcements', 'Lost & Found', 'Notifications'],
+  Faculty: ['Overview', 'Timetable', 'Attendance', 'Examinations', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Subjects'],
+  Admin: ['Overview', 'Timetable', 'Schedule builder', 'People', 'Subjects', 'Classrooms', 'Attendance', 'Examination Management', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Reports']
 };
 
 const PORTAL_CONFIG = {
@@ -1434,6 +1435,400 @@ function reviewLostFoundClaimAction({ claimId, decision, existingClaims, existin
   };
 }
 
+const seedExamHalls = [
+  { id: 'HALL-101', name: 'Hall 101', hallNumber: '101', capacity: 60, rows: 6, cols: 10, usableSeats: 60 },
+  { id: 'HALL-102', name: 'Hall 102', hallNumber: '102', capacity: 50, rows: 5, cols: 10, usableSeats: 50 },
+  { id: 'HALL-103', name: 'Hall 103', hallNumber: '103', capacity: 40, rows: 5, cols: 8, usableSeats: 40 }
+];
+
+const seedExams = [
+  {
+    id: 'EXAM-101',
+    name: 'Internal Assessment 1',
+    departments: ['Electronics', 'Computer Science'],
+    semester: 'Semester 3',
+    subjectCode: 'EC301',
+    subjectName: 'Digital Electronics & Core Computing',
+    facultyName: 'Dr. Ananya Rao',
+    date: '2026-12-18',
+    startTime: '09:30',
+    endTime: '11:30',
+    eligibleStudentIds: ['STU-1', 'STU-2', 'STU-3', 'STU-4', 'STU-5', 'STU-6', 'STU-7'],
+    allocationStatus: 'Pending',
+    createdAt: '2026-12-12T10:00:00.000Z'
+  },
+  {
+    id: 'EXAM-102',
+    name: 'Semester Examination · Signals & Systems',
+    departments: ['Electronics'],
+    semester: 'Semester 3',
+    subjectCode: 'EC302',
+    subjectName: 'Signals & Systems',
+    facultyName: 'Prof. Kiran Rao',
+    date: '2026-12-21',
+    startTime: '14:00',
+    endTime: '17:00',
+    eligibleStudentIds: ['STU-1', 'STU-2', 'STU-3', 'STU-4', 'STU-5'],
+    allocationStatus: 'Pending',
+    createdAt: '2026-12-12T10:05:00.000Z'
+  }
+];
+
+const seedExamAllocations = [];
+
+function getHallUsableCapacity(hall) {
+  if (!hall) return 0;
+  const rows = Math.max(0, Number(hall.rows) || 0);
+  const cols = Math.max(0, Number(hall.cols) || 0);
+  const cap = Math.max(0, Number(hall.capacity) || 0);
+  const usable = Math.max(0, Number(hall.usableSeats) || 0);
+  return Math.min(usable, cap, rows * cols);
+}
+
+function extractTrailingRollNumber(usn) {
+  const match = String(usn || '').match(/(\d+)$/);
+  return match ? Number(match[1]) : NaN;
+}
+
+function areConsecutiveRollNumbers(usnA, usnB) {
+  const numA = extractTrailingRollNumber(usnA);
+  const numB = extractTrailingRollNumber(usnB);
+  if (Number.isNaN(numA) || Number.isNaN(numB)) return false;
+  return Math.abs(numA - numB) === 1;
+}
+
+function validateExamHall({ draft, existingHalls, actorUser }) {
+  if (!actorUser || actorUser.role !== 'Admin') {
+    return { ok: false, error: 'Permission denied: only administrators can manage examination halls.' };
+  }
+  const name = String(draft.name || '').trim();
+  const hallNumber = String(draft.hallNumber || '').trim();
+  const capacity = Number(draft.capacity);
+  const rows = Number(draft.rows);
+  const cols = Number(draft.cols);
+  const usableSeats = Number(draft.usableSeats);
+
+  if (!name) return { ok: false, error: 'Please enter the hall name.' };
+  if (!hallNumber) return { ok: false, error: 'Please enter the hall number.' };
+  if (!Number.isFinite(capacity) || capacity <= 0) return { ok: false, error: 'Seating capacity must be greater than 0.' };
+  if (!Number.isFinite(rows) || rows <= 0 || !Number.isFinite(cols) || cols <= 0) {
+    return { ok: false, error: 'Rows and columns must both be greater than 0.' };
+  }
+  if (!Number.isFinite(usableSeats) || usableSeats <= 0) {
+    return { ok: false, error: 'Usable seats must be greater than 0.' };
+  }
+  if (usableSeats > capacity) {
+    return { ok: false, error: 'Usable seats cannot exceed hall seating capacity.' };
+  }
+  if (usableSeats > rows * cols) {
+    return { ok: false, error: `Usable seats (${usableSeats}) cannot exceed grid size (${rows} × ${cols} = ${rows * cols}).` };
+  }
+
+  const isEditing = Boolean(draft.id);
+  const duplicateHall = existingHalls.some(
+    h => h.id !== draft.id && String(h.hallNumber || '').trim().toLowerCase() === hallNumber.toLowerCase()
+  );
+  if (duplicateHall) {
+    return { ok: false, error: `Hall number ${hallNumber} already exists.` };
+  }
+
+  const savedHall = {
+    id: isEditing ? draft.id : makeUniqueId('HALL'),
+    name,
+    hallNumber,
+    capacity: Math.round(capacity),
+    rows: Math.round(rows),
+    cols: Math.round(cols),
+    usableSeats: Math.round(usableSeats)
+  };
+
+  const nextHalls = isEditing
+    ? existingHalls.map(h => (h.id === savedHall.id ? savedHall : h))
+    : [...existingHalls, savedHall];
+
+  return { ok: true, hall: savedHall, nextHalls, isEditing };
+}
+
+function validateExamRecord({ draft, existingExams, actorUser, subjectsList }) {
+  if (!actorUser || actorUser.role !== 'Admin') {
+    return { ok: false, error: 'Permission denied: only administrators can manage examinations.' };
+  }
+  const name = String(draft.name || '').trim();
+  const departments = Array.isArray(draft.departments) ? draft.departments.filter(Boolean) : [];
+  const semester = String(draft.semester || '').trim();
+  const subjectCode = String(draft.subjectCode || '').trim();
+  const matchedSub = subjectsList.find(s => s.code === subjectCode);
+  const subjectName = matchedSub?.name || String(draft.subjectName || '').trim();
+  const facultyName = String(draft.facultyName || matchedSub?.faculty || 'Dr. Ananya Rao').trim();
+  const date = String(draft.date || '').trim();
+  const startTime = String(draft.startTime || '').trim();
+  const endTime = String(draft.endTime || '').trim();
+  const eligibleStudentIds = Array.from(new Set(Array.isArray(draft.eligibleStudentIds) ? draft.eligibleStudentIds : []));
+
+  if (!name) return { ok: false, error: 'Please enter the examination name.' };
+  if (departments.length === 0) return { ok: false, error: 'Please select at least one department.' };
+  if (!semester) return { ok: false, error: 'Please select a semester.' };
+  if (!subjectCode || !subjectName) return { ok: false, error: 'Please select or enter the examination subject.' };
+  if (!date) return { ok: false, error: 'Please select the examination date.' };
+  const sMin = toMinutes(startTime);
+  const eMin = toMinutes(endTime);
+  if (Number.isNaN(sMin) || Number.isNaN(eMin) || sMin >= eMin) {
+    return { ok: false, error: 'End time must be later than start time.' };
+  }
+  if (eligibleStudentIds.length === 0) {
+    return { ok: false, error: 'Please select at least one eligible student.' };
+  }
+
+  const isEditing = Boolean(draft.id);
+  const existing = isEditing ? existingExams.find(ex => ex.id === draft.id) : null;
+  if (isEditing && !existing) return { ok: false, error: 'Examination not found.' };
+
+  const savedExam = {
+    id: isEditing ? existing.id : makeUniqueId('EXAM'),
+    name,
+    departments,
+    semester,
+    subjectCode,
+    subjectName,
+    facultyName,
+    date,
+    startTime,
+    endTime,
+    eligibleStudentIds,
+    allocationStatus: existing?.allocationStatus || 'Pending',
+    createdAt: existing?.createdAt || new Date().toISOString()
+  };
+
+  const nextExams = isEditing
+    ? existingExams.map(ex => (ex.id === savedExam.id ? savedExam : ex))
+    : [savedExam, ...existingExams];
+
+  return { ok: true, exam: savedExam, nextExams, isEditing };
+}
+
+function findOverlappingExamHallIds(targetExam, allExams, allAllocations) {
+  const tStart = toMinutes(targetExam.startTime);
+  const tEnd = toMinutes(targetExam.endTime);
+  const overlappingExamIds = new Set();
+
+  allExams.forEach(other => {
+    if (other.id === targetExam.id) return;
+    if (other.date !== targetExam.date) return;
+    const oStart = toMinutes(other.startTime);
+    const oEnd = toMinutes(other.endTime);
+    if (tStart < oEnd && oStart < tEnd) {
+      overlappingExamIds.add(other.id);
+    }
+  });
+
+  const reservedHallIds = new Set();
+  allAllocations.forEach(alloc => {
+    if (overlappingExamIds.has(alloc.examId)) {
+      reservedHallIds.add(alloc.hallId);
+    }
+  });
+  return reservedHallIds;
+}
+
+function allocateStudentsToExamHalls({ exam, allExams, halls, allAllocations, studentsList, actorUser }) {
+  if (!actorUser || actorUser.role !== 'Admin') {
+    return { ok: false, error: 'Permission denied: only administrators can allocate examination halls.' };
+  }
+  if (!exam) return { ok: false, error: 'Examination not found.' };
+
+  // Deduplicate eligible students by ID and USN so no student gets two seats
+  const seenIds = new Set();
+  const seenUsns = new Set();
+  const eligibleStudents = [];
+  (exam.eligibleStudentIds || []).forEach(id => {
+    const stu = studentsList.find(s => s.id === id);
+    if (!stu) return;
+    const usnKey = String(stu.usn || '').toLowerCase();
+    if (seenIds.has(stu.id) || (usnKey && seenUsns.has(usnKey))) return;
+    seenIds.add(stu.id);
+    if (usnKey) seenUsns.add(usnKey);
+    eligibleStudents.push(stu);
+  });
+
+  if (eligibleStudents.length === 0) {
+    return { ok: false, error: 'No eligible students found for this examination.' };
+  }
+
+  // Exclude halls reserved for overlapping examinations at the same date & time
+  const reservedHallIds = findOverlappingExamHallIds(exam, allExams, allAllocations);
+  const availableHalls = halls.filter(h => !reservedHallIds.has(h.id) && getHallUsableCapacity(h) > 0);
+  const totalAvailableCapacity = availableHalls.reduce((sum, h) => sum + getHallUsableCapacity(h), 0);
+
+  // Group by department + section, sort by roll number, split even/odd to avoid consecutive roll adjacency, then round-robin interleave across groups
+  const groupsMap = new Map();
+  eligibleStudents.forEach(stu => {
+    const key = `${stu.department || 'General'}::${stu.batch || 'A'}`;
+    if (!groupsMap.has(key)) groupsMap.set(key, []);
+    groupsMap.get(key).push(stu);
+  });
+
+  const interleavedQueues = Array.from(groupsMap.values()).map(group => {
+    const sorted = [...group].sort((a, b) => String(a.usn || a.name).localeCompare(String(b.usn || b.name)));
+    const evens = sorted.filter((_, idx) => idx % 2 === 0);
+    const odds = sorted.filter((_, idx) => idx % 2 === 1);
+    return [...evens, ...odds];
+  });
+
+  const pool = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const q of interleavedQueues) {
+      if (q.length > 0) {
+        pool.push(q.shift());
+        added = true;
+      }
+    }
+  }
+
+  const newExamAllocations = [];
+  const remainingPool = [...pool];
+  const assignedStudentIds = new Set();
+  const occupiedSeatKeys = new Set();
+
+  for (const hall of availableHalls) {
+    if (remainingPool.length === 0) break;
+    const usableCap = getHallUsableCapacity(hall);
+    const hallGrid = new Map();
+    let hallAssignedCount = 0;
+
+    for (let r = 1; r <= hall.rows && hallAssignedCount < usableCap && remainingPool.length > 0; r += 1) {
+      for (let c = 1; c <= hall.cols && hallAssignedCount < usableCap && remainingPool.length > 0; c += 1) {
+        const leftNeighbor = hallGrid.get(`${r}-${c - 1}`) || null;
+        const frontNeighbor = hallGrid.get(`${r - 1}-${c}`) || null;
+
+        // 1. Prefer different department/section AND non-consecutive roll numbers relative to adjacent seats
+        let pickIdx = remainingPool.findIndex(cand => {
+          const sameDeptLeft = leftNeighbor && leftNeighbor.department === cand.department && leftNeighbor.batch === cand.batch;
+          const sameDeptFront = frontNeighbor && frontNeighbor.department === cand.department && frontNeighbor.batch === cand.batch;
+          const consecLeft = leftNeighbor && areConsecutiveRollNumbers(leftNeighbor.usn, cand.usn);
+          const consecFront = frontNeighbor && areConsecutiveRollNumbers(frontNeighbor.usn, cand.usn);
+          return !sameDeptLeft && !sameDeptFront && !consecLeft && !consecFront;
+        });
+
+        // 2. Fallback: different dept/section from left neighbor & non-consecutive roll
+        if (pickIdx === -1) {
+          pickIdx = remainingPool.findIndex(cand => {
+            const sameDeptLeft = leftNeighbor && leftNeighbor.department === cand.department && leftNeighbor.batch === cand.batch;
+            const consecLeft = leftNeighbor && areConsecutiveRollNumbers(leftNeighbor.usn, cand.usn);
+            return !sameDeptLeft && !consecLeft;
+          });
+        }
+
+        // 3. Fallback: at least non-consecutive roll number from left neighbor
+        if (pickIdx === -1) {
+          pickIdx = remainingPool.findIndex(cand => !leftNeighbor || !areConsecutiveRollNumbers(leftNeighbor.usn, cand.usn));
+        }
+
+        // 4. Final fallback: next remaining student
+        if (pickIdx === -1) pickIdx = 0;
+
+        const chosen = remainingPool.splice(pickIdx, 1)[0];
+        if (!chosen || assignedStudentIds.has(chosen.id)) continue;
+
+        const seatKey = `${hall.id}__R${r}-C${c}`;
+        if (occupiedSeatKeys.has(seatKey)) continue;
+
+        assignedStudentIds.add(chosen.id);
+        occupiedSeatKeys.add(seatKey);
+        hallGrid.set(`${r}-${c}`, chosen);
+        hallAssignedCount += 1;
+
+        newExamAllocations.push({
+          id: `${exam.id}__${chosen.id}`,
+          examId: exam.id,
+          examName: exam.name,
+          subjectCode: exam.subjectCode,
+          subjectName: exam.subjectName,
+          date: exam.date,
+          startTime: exam.startTime,
+          endTime: exam.endTime,
+          studentId: chosen.id,
+          studentName: chosen.name,
+          usn: chosen.usn,
+          email: chosen.email,
+          department: chosen.department,
+          batch: chosen.batch,
+          semester: chosen.semester,
+          hallId: hall.id,
+          hallName: hall.name,
+          hallNumber: hall.hallNumber,
+          row: r,
+          col: c,
+          seatNumber: `R${r}-S${c}`,
+          seatIndex: hallAssignedCount
+        });
+      }
+    }
+  }
+
+  const otherAllocations = allAllocations.filter(a => a.examId !== exam.id);
+  const nextAllAllocations = [...otherAllocations, ...newExamAllocations];
+
+  const totalEligible = eligibleStudents.length;
+  const totalAllocated = newExamAllocations.length;
+  const unallocatedStudents = remainingPool;
+  const additionalSeatsRequired = Math.max(0, totalEligible - totalAvailableCapacity);
+  const hallsUsedCount = new Set(newExamAllocations.map(a => a.hallId)).size;
+  const remainingSeats = Math.max(0, totalAvailableCapacity - totalAllocated);
+
+  const status = totalAllocated === 0
+    ? 'Unallocated'
+    : unallocatedStudents.length > 0
+      ? 'Partial'
+      : 'Allocated';
+
+  const nextExams = allExams.map(ex =>
+    ex.id === exam.id ? { ...ex, allocationStatus: status } : ex
+  );
+
+  return {
+    ok: true,
+    exam: { ...exam, allocationStatus: status },
+    status,
+    allocationsForExam: newExamAllocations,
+    nextAllAllocations,
+    nextExams,
+    summary: {
+      totalEligible,
+      totalAllocated,
+      hallsUsedCount,
+      totalSeatsOccupied: totalAllocated,
+      totalAvailableCapacity,
+      remainingSeats,
+      unallocatedCount: unallocatedStudents.length,
+      unallocatedStudents,
+      additionalSeatsRequired,
+      reservedHallsSkipped: reservedHallIds.size
+    }
+  };
+}
+
+function buildAllocationCsv(allocations) {
+  const header = ['Student Name', 'USN', 'Department', 'Section', 'Examination', 'Subject', 'Date', 'Time', 'Hall Name', 'Hall Number', 'Row', 'Seat Number'];
+  const escape = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const rows = allocations.map(a => [
+    a.studentName,
+    a.usn,
+    a.department,
+    a.batch,
+    a.examName,
+    `${a.subjectCode} - ${a.subjectName}`,
+    a.date,
+    `${a.startTime} - ${a.endTime}`,
+    a.hallName,
+    a.hallNumber,
+    a.row,
+    a.seatNumber
+  ].map(escape).join(','));
+  return [header.map(escape).join(','), ...rows].join('\n');
+}
+
 function validateStoredSession(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const matched = DEMO_USERS.find(
@@ -1606,6 +2001,31 @@ function App() {
       return seedLostFoundClaims;
     }
   });
+  const [examHalls, setExamHalls] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-exam-halls');
+      return saved ? JSON.parse(saved) : seedExamHalls;
+    } catch {
+      return seedExamHalls;
+    }
+  });
+  const [exams, setExams] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-exams');
+      return saved ? JSON.parse(saved) : seedExams;
+    } catch {
+      return seedExams;
+    }
+  });
+  const [examAllocations, setExamAllocations] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-exam-allocations');
+      return saved ? JSON.parse(saved) : seedExamAllocations;
+    } catch {
+      return seedExamAllocations;
+    }
+  });
+  const [examAllocating, setExamAllocating] = useState(false);
   const [query, setQuery] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [classModal, setClassModal] = useState(null);
@@ -1798,6 +2218,21 @@ function App() {
   const persistLostFoundClaims = (next) => {
     setLostFoundClaims(next);
     localStorage.setItem('smarttime-lost-found-claims', JSON.stringify(next));
+  };
+
+  const persistExamHalls = (next) => {
+    setExamHalls(next);
+    localStorage.setItem('smarttime-exam-halls', JSON.stringify(next));
+  };
+
+  const persistExams = (next) => {
+    setExams(next);
+    localStorage.setItem('smarttime-exams', JSON.stringify(next));
+  };
+
+  const persistExamAllocations = (next) => {
+    setExamAllocations(next);
+    localStorage.setItem('smarttime-exam-allocations', JSON.stringify(next));
   };
 
   const pushNotifications = (newItems) => {
@@ -2452,6 +2887,180 @@ function App() {
     return { ok: true };
   };
 
+  const saveExamHall = (draft) => {
+    const verified = validateStoredSession(user);
+    const res = validateExamHall({ draft, existingHalls: examHalls, actorUser: verified });
+    if (!res.ok) return res;
+    persistExamHalls(res.nextHalls);
+    notify(res.isEditing ? `Updated Hall ${res.hall.hallNumber}.` : `Added Examination Hall ${res.hall.hallNumber}.`);
+    return res;
+  };
+
+  const requestDeleteExamHall = (hall) => {
+    if (!requireAdminRole('remove examination halls')) return;
+    const activeSeatCount = examAllocations.filter(a => a.hallId === hall.id).length;
+    setConfirmDialog({
+      title: 'Remove Examination Hall',
+      message: activeSeatCount > 0
+        ? `Hall ${hall.hallNumber} (${hall.name}) currently holds ${activeSeatCount} allocated seat(s). Removing it will clear those seat assignments and require re-allocation. Continue?`
+        : `Are you sure you want to remove Examination Hall ${hall.hallNumber} (${hall.name})?`,
+      confirmLabel: 'Remove hall',
+      onConfirm: () => {
+        const nextHalls = examHalls.filter(h => h.id !== hall.id);
+        persistExamHalls(nextHalls);
+        if (activeSeatCount > 0) {
+          const affectedExamIds = new Set(examAllocations.filter(a => a.hallId === hall.id).map(a => a.examId));
+          const nextAllocs = examAllocations.filter(a => a.hallId !== hall.id);
+          persistExamAllocations(nextAllocs);
+          persistExams(exams.map(ex => {
+            if (!affectedExamIds.has(ex.id)) return ex;
+            const remainingForExam = nextAllocs.filter(a => a.examId === ex.id);
+            const totalEligible = (ex.eligibleStudentIds || []).length;
+            const remainingUnallocated = Math.max(0, totalEligible - remainingForExam.length);
+            return {
+              ...ex,
+              allocationStatus: remainingForExam.length === 0 ? 'Pending' : (remainingUnallocated > 0 ? 'Partial' : 'Allocated'),
+              allocationSummary: ex.allocationSummary
+                ? {
+                    ...ex.allocationSummary,
+                    totalAllocated: remainingForExam.length,
+                    totalSeatsOccupied: remainingForExam.length,
+                    unallocatedCount: remainingUnallocated
+                  }
+                : undefined
+            };
+          }));
+        }
+        setConfirmDialog(null);
+        notify(`Hall ${hall.hallNumber} removed.`);
+      }
+    });
+  };
+
+  const saveExamRecord = (draft) => {
+    const verified = validateStoredSession(user);
+    const res = validateExamRecord({
+      draft,
+      existingExams: exams,
+      actorUser: verified,
+      subjectsList: subjects
+    });
+    if (!res.ok) return res;
+    persistExams(res.nextExams);
+    notify(res.isEditing ? `Updated "${res.exam.name}".` : `Scheduled examination "${res.exam.name}".`);
+    return res;
+  };
+
+  const requestDeleteExam = (exam) => {
+    if (!requireAdminRole('delete examinations')) return;
+    setConfirmDialog({
+      title: 'Delete Examination',
+      message: `Delete "${exam.name}" (${exam.date}) and any associated hall seating allocations?`,
+      confirmLabel: 'Delete exam',
+      onConfirm: () => {
+        persistExams(exams.filter(e => e.id !== exam.id));
+        persistExamAllocations(examAllocations.filter(a => a.examId !== exam.id));
+        setConfirmDialog(null);
+        notify(`Deleted "${exam.name}".`);
+      }
+    });
+  };
+
+  const executeExamAllocation = (examId, verifiedAdmin) => {
+    const targetExam = exams.find(e => e.id === examId);
+    if (!targetExam) {
+      notify('Examination not found.');
+      return;
+    }
+    setExamAllocating(true);
+    window.setTimeout(() => {
+      const res = allocateStudentsToExamHalls({
+        exam: targetExam,
+        allExams: exams,
+        halls: examHalls,
+        allAllocations: examAllocations,
+        studentsList: students,
+        actorUser: verifiedAdmin
+      });
+      setExamAllocating(false);
+      if (!res.ok) {
+        notify(res.error || 'Unable to complete examination hall allocation.');
+        return;
+      }
+
+      persistExamAllocations(res.nextAllAllocations);
+      persistExams(res.nextExams);
+
+      const runToken = makeUniqueId('alloc');
+      const notes = [];
+      res.allocationsForExam.forEach((alloc) => {
+        const stu = students.find(s => s.id === alloc.studentId);
+        notes.push(
+          createNotificationRecord({
+            dedupeKey: `exam-seat-${runToken}-${alloc.examId}-${alloc.studentId}`,
+            type: 'exam',
+            title: `Exam Seat Allocated · ${targetExam.name}`,
+            description: `${targetExam.subjectName} (${targetExam.subjectCode}) on ${targetExam.date} (${targetExam.startTime}–${targetExam.endTime}) · Hall ${alloc.hallNumber} (${alloc.hallName}), Row ${alloc.row}, Seat ${alloc.seatNumber}.`,
+            targetRoles: ['Student'],
+            targetEmails: stu?.email ? [stu.email] : undefined,
+            targetDepartment: alloc.department,
+            targetBatch: alloc.batch
+          })
+        );
+      });
+
+      if (res.summary.unallocatedCount > 0 || res.summary.totalAvailableCapacity === 0) {
+        notes.push(
+          createNotificationRecord({
+            dedupeKey: `exam-cap-${runToken}-${targetExam.id}`,
+            type: 'exam_warning',
+            title: `Insufficient Hall Capacity · ${targetExam.name}`,
+            description: res.summary.totalAvailableCapacity === 0
+              ? `No unreserved examination halls were available on ${targetExam.date} (${targetExam.startTime}–${targetExam.endTime}). ${res.summary.unallocatedCount} student(s) remain unallocated; ${res.summary.additionalSeatsRequired} seat(s) needed.`
+              : `${res.summary.unallocatedCount} of ${res.summary.totalEligible} student(s) could not be allocated for "${targetExam.name}". Additional seats required: ${res.summary.additionalSeatsRequired}.`,
+            targetRoles: ['Admin']
+          })
+        );
+      }
+
+      if (notes.length > 0) pushNotifications(notes);
+
+      if (res.summary.unallocatedCount === 0) {
+        notify('Examination Hall Allocation Completed Successfully!');
+      } else {
+        notify(`Allocated ${res.summary.totalAllocated}/${res.summary.totalEligible} students. ${res.summary.unallocatedCount} unallocated (${res.summary.additionalSeatsRequired} more seats needed).`);
+      }
+    }, 450);
+  };
+
+  const runExamAllocation = (examId, skipConfirm = false) => {
+    const verified = validateStoredSession(user);
+    if (!verified || verified.role !== 'Admin') {
+      notify('Permission denied: only administrators can allocate examination halls.');
+      return { ok: false, error: 'Permission denied' };
+    }
+    const targetExam = exams.find(e => e.id === examId);
+    if (!targetExam) {
+      notify('Examination not found.');
+      return { ok: false, error: 'Not found' };
+    }
+    const hasExisting = examAllocations.some(a => a.examId === examId);
+    if (hasExisting && !skipConfirm) {
+      setConfirmDialog({
+        title: 'Regenerate Hall Allocation',
+        message: `"${targetExam.name}" already has allocated seats. Regenerating will replace existing seat assignments for all students in this examination. Continue?`,
+        confirmLabel: 'Regenerate Allocation',
+        onConfirm: () => {
+          setConfirmDialog(null);
+          executeExamAllocation(examId, verified);
+        }
+      });
+      return { ok: true, pendingConfirmation: true };
+    }
+    executeExamAllocation(examId, verified);
+    return { ok: true };
+  };
+
   const route = parseRoute(pathname);
   const verifiedUser = validateStoredSession(user);
 
@@ -2512,6 +3121,7 @@ function App() {
             { name: 'Subjects', label: 'Subjects', icon: BookOpen },
             { name: 'Classrooms', label: 'Classrooms', icon: DoorOpen },
             { name: 'Attendance', label: 'Student Attendance', icon: ClipboardCheck },
+            { name: 'Examination Management', label: 'Examination Management', icon: Award },
             { name: 'Academic Tasks', label: 'Academic Tasks', icon: ListChecks, badge: overdueTasksCount },
             { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
             { name: 'Lost & Found', label: 'Lost & Found', icon: PackageSearch, badge: pendingLostFoundCount }
@@ -2533,6 +3143,7 @@ function App() {
               { name: 'Overview', label: 'Dashboard', icon: LayoutDashboard },
               { name: 'Timetable', label: 'My Timetable', icon: CalendarDays },
               { name: 'Attendance', label: 'Student Attendance', icon: ClipboardCheck },
+              { name: 'Examinations', label: 'Examinations', icon: Award },
               { name: 'Academic Tasks', label: 'Academic Tasks', icon: ListChecks },
               { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
               { name: 'Lost & Found', label: 'Lost & Found', icon: PackageSearch },
@@ -2547,6 +3158,7 @@ function App() {
               { name: 'Overview', label: 'Dashboard', icon: LayoutDashboard },
               { name: 'Timetable', label: 'My Timetable', icon: CalendarDays },
               { name: 'Attendance', label: 'My Attendance', icon: ClipboardCheck },
+              { name: 'My Examination Details', label: 'My Examination Details', icon: Award },
               { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
               { name: 'Lost & Found', label: 'Lost & Found', icon: PackageSearch },
               { name: 'Notifications', label: 'Notifications', icon: Bell, badge: unreadNotifCount }
@@ -2873,9 +3485,55 @@ function App() {
               onMarkAllRead={markAllNotificationsRead}
             />
           )}
+          {safeActive === 'Examination Management' && isAdmin && (
+            <AdminExaminationView
+              exams={exams}
+              examHalls={examHalls}
+              examAllocations={examAllocations}
+              students={students}
+              subjects={subjects}
+              query={query}
+              examAllocating={examAllocating}
+              onSaveExam={saveExamRecord}
+              onDeleteExam={requestDeleteExam}
+              onSaveHall={saveExamHall}
+              onDeleteHall={requestDeleteExamHall}
+              onRunAllocation={runExamAllocation}
+              onNotify={notify}
+            />
+          )}
+          {safeActive === 'Examinations' && isFaculty && (
+            <FacultyExaminationView
+              user={verifiedUser}
+              exams={exams}
+              examHalls={examHalls}
+              examAllocations={examAllocations}
+              subjects={subjects}
+              people={people}
+              query={query}
+            />
+          )}
+          {safeActive === 'My Examination Details' && isStudent && (
+            <StudentExaminationView
+              user={verifiedUser}
+              student={currentStudentProfile}
+              exams={exams}
+              examHalls={examHalls}
+              examAllocations={examAllocations}
+            />
+          )}
           {safeActive === 'Reports' && isAdmin && <Reports events={events} conflicts={conflicts} />}
         </div>
       </main>
+      {examAllocating && (
+        <div className="modal-backdrop" role="status" aria-live="polite">
+          <div className="modal exam-loading-modal">
+            <Loader2 size={28} className="spin-icon" />
+            <b>Allocating students to examination halls...</b>
+            <p>Balancing departments, separating consecutive roll numbers, and checking overlapping exam schedules.</p>
+          </div>
+        </div>
+      )}
       {showAdd && isAdmin && (
         <AddModal
           type={safeActive}
@@ -4119,9 +4777,10 @@ function NotificationTypeIcon({ type, size = 16 }) {
   if (type === 'announcement') return <Megaphone size={size} />;
   if (type === 'timetable') return <CalendarDays size={size} />;
   if (type === 'classroom') return <DoorOpen size={size} />;
-  if (type === 'attendance_warning' || type === 'task_overdue') return <AlertTriangle size={size} />;
+  if (type === 'attendance_warning' || type === 'task_overdue' || type === 'exam_warning') return <AlertTriangle size={size} />;
   if (type === 'task_completed') return <FileCheck2 size={size} />;
   if (type === 'lost_found') return <PackageSearch size={size} />;
+  if (type === 'exam') return <Award size={size} />;
   return <Sparkles size={size} />;
 }
 
@@ -5283,6 +5942,8 @@ function NotificationsView({ user, notifications, onMarkRead, onMarkAllRead }) {
             <option value="task_overdue">Overdue task alerts</option>
             <option value="task_completed">Completed tasks</option>
             <option value="lost_found">Lost &amp; Found updates</option>
+            <option value="exam">Examination seat allocations</option>
+            <option value="exam_warning">Exam capacity alerts</option>
             <option value="academic">Academic updates</option>
           </select>
           <span className="soft-badge">{shown.length} notifications</span>
@@ -6501,6 +7162,1187 @@ function ConflictResolutionModal({ plan, onClose, onApply }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function getAuthorizedExamsForFaculty(examsList, facultyUser, subjectsList = [], peopleList = []) {
+  if (!facultyUser || facultyUser.role !== 'Faculty') return [];
+  const facultyPerson = peopleList.find(
+    p => p.email && facultyUser.email && p.email.toLowerCase() === facultyUser.email.toLowerCase()
+  );
+  const assignedSubjects = subjectsList.filter(s => s.faculty === facultyUser.name);
+  const assignedCodes = new Set(assignedSubjects.map(s => String(s.code || '').toLowerCase()));
+  const assignedDepts = new Set([
+    ...assignedSubjects.map(s => s.department).filter(Boolean),
+    ...(facultyPerson?.department ? [facultyPerson.department] : [])
+  ]);
+
+  return examsList.filter(ex => {
+    if (ex.facultyName === facultyUser.name) return true;
+    if (assignedCodes.has(String(ex.subjectCode || '').toLowerCase())) return true;
+    const examDepts = Array.isArray(ex.departments) ? ex.departments : [];
+    return examDepts.some(d => assignedDepts.has(d));
+  });
+}
+
+function downloadTextFile(filename, content, mimeType) {
+  try {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    // No-op in SSR/headless environments without Blob URL download
+  }
+}
+
+function getExamStatusBadgeClass(status) {
+  if (status === 'Allocated') return 'tone-green';
+  if (status === 'Partial' || status === 'Unallocated') return 'tone-red';
+  return 'tone-yellow';
+}
+
+function getDepartmentSeatClass(dept) {
+  const lower = String(dept || '').toLowerCase();
+  if (lower.includes('electron')) return 'dept-ece';
+  if (lower.includes('computer')) return 'dept-cse';
+  if (lower.includes('mechan')) return 'dept-mech';
+  if (lower.includes('civil')) return 'dept-civil';
+  return 'dept-other';
+}
+
+function ExamSeatingGrid({ exam, hall, hallAllocations }) {
+  if (!hall) {
+    return (
+      <div className="empty-state-inline">
+        Select an examination hall to view its row-by-column seating layout.
+      </div>
+    );
+  }
+  const rows = Math.max(1, Number(hall.rows) || 1);
+  const cols = Math.max(1, Number(hall.cols) || 1);
+  const usableCapacity = getHallUsableCapacity(hall);
+  const byCoord = new Map();
+  hallAllocations.forEach(a => {
+    byCoord.set(`${a.row}-${a.col}`, a);
+  });
+
+  const cells = [];
+  for (let r = 1; r <= rows; r++) {
+    for (let c = 1; c <= cols; c++) {
+      const seatIndex = (r - 1) * cols + c;
+      const alloc = byCoord.get(`${r}-${c}`);
+      const isBlocked = seatIndex > usableCapacity;
+      cells.push({ r, c, seatIndex, alloc, isBlocked });
+    }
+  }
+
+  return (
+    <div className="seating-grid-card">
+      <div className="seating-grid-head">
+        <div>
+          <span className="eyebrow">HALL SEATING ARRANGEMENT</span>
+          <h3>{hall.name} (Hall {hall.hallNumber})</h3>
+          {exam && (
+            <p>
+              <b>{exam.name}</b> · {exam.subjectName} ({exam.subjectCode}) · {exam.date} · {exam.startTime}–{exam.endTime}
+            </p>
+          )}
+        </div>
+        <div className="seating-grid-stats">
+          <span className="soft-badge good">{hallAllocations.length} / {usableCapacity} Occupied</span>
+          <span className="soft-badge">{rows} Rows × {cols} Cols</span>
+        </div>
+      </div>
+
+      <div className="seating-legend">
+        <span><i className="seat-swatch occ-ece" /> Electronics</span>
+        <span><i className="seat-swatch occ-cse" /> Computer Science</span>
+        <span><i className="seat-swatch occ-other" /> Other Dept</span>
+        <span><i className="seat-swatch vacant" /> Available Seat</span>
+        <span><i className="seat-swatch blocked" /> Buffer / Blocked</span>
+      </div>
+
+      <div className="seating-stage-bar">INVIGILATOR DESK / WHITEBOARD</div>
+
+      <div className="seating-matrix-scroll">
+        <div
+          className="seating-matrix"
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(122px, 1fr))` }}
+        >
+          {cells.map(cell => {
+            if (cell.isBlocked) {
+              return (
+                <div className="seat-cell blocked" key={`${cell.r}-${cell.c}`}>
+                  <div className="seat-cell-top">
+                    <span>R{cell.r}·C{cell.c}</span>
+                    <small>Buffer</small>
+                  </div>
+                  <b>Reserved Gap</b>
+                </div>
+              );
+            }
+            if (cell.alloc) {
+              return (
+                <div
+                  className={`seat-cell occupied ${getDepartmentSeatClass(cell.alloc.department)}`}
+                  key={`${cell.r}-${cell.c}`}
+                  title={`${cell.alloc.studentName} (${cell.alloc.usn}) · ${cell.alloc.department}`}
+                >
+                  <div className="seat-cell-top">
+                    <span className="seat-num-pill">{cell.alloc.seatNumber}</span>
+                    <small>R{cell.r}·C{cell.c}</small>
+                  </div>
+                  <b>{cell.alloc.studentName}</b>
+                  <code>{cell.alloc.usn}</code>
+                  <span className="seat-dept-tag">{cell.alloc.department} · {cell.alloc.batch}</span>
+                </div>
+              );
+            }
+            return (
+              <div className="seat-cell vacant" key={`${cell.r}-${cell.c}`}>
+                <div className="seat-cell-top">
+                  <span>H{hall.hallNumber}-S{String(cell.seatIndex).padStart(2, '0')}</span>
+                  <small>R{cell.r}·C{cell.c}</small>
+                </div>
+                <span className="seat-vacant-label">Vacant</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AdminExaminationView({
+  exams,
+  examHalls,
+  examAllocations,
+  students,
+  subjects,
+  query,
+  examAllocating,
+  onSaveExam,
+  onDeleteExam,
+  onSaveHall,
+  onDeleteHall,
+  onRunAllocation,
+  onNotify
+}) {
+  const [tab, setTab] = useState('exams');
+  const [selectedExamId, setSelectedExamId] = useState(() => exams[0]?.id || '');
+  const [selectedHallId, setSelectedHallId] = useState(() => examHalls[0]?.id || '');
+  const [examModal, setExamModal] = useState(null);
+  const [hallModal, setHallModal] = useState(null);
+  const [searchText, setSearchText] = useState('');
+  const [deptFilter, setDeptFilter] = useState('All');
+  const [semFilter, setSemFilter] = useState('All');
+  const [hallFilter, setHallFilter] = useState('All');
+
+  const activeExam = exams.find(e => e.id === selectedExamId) || exams[0] || null;
+  const activeExamAllocs = useMemo(
+    () => (activeExam ? examAllocations.filter(a => a.examId === activeExam.id) : []),
+    [examAllocations, activeExam]
+  );
+
+  const usedHallIdsForActiveExam = useMemo(
+    () => Array.from(new Set(activeExamAllocs.map(a => a.hallId))),
+    [activeExamAllocs]
+  );
+
+  const selectedHall = useMemo(() => {
+    const byId = examHalls.find(h => h.id === selectedHallId);
+    if (byId) return byId;
+    if (usedHallIdsForActiveExam.length > 0) {
+      return examHalls.find(h => h.id === usedHallIdsForActiveExam[0]) || examHalls[0] || null;
+    }
+    return examHalls[0] || null;
+  }, [examHalls, selectedHallId, usedHallIdsForActiveExam]);
+
+  const totalUsableSeatsAllHalls = examHalls.reduce((sum, h) => sum + getHallUsableCapacity(h), 0);
+  const occupiedSeatsActive = activeExamAllocs.length;
+  const reservedHallIdsForActive = activeExam ? findOverlappingExamHallIds(activeExam, exams, examAllocations) : new Set();
+  const availableHallsForActive = examHalls.filter(h => !reservedHallIdsForActive.has(h.id));
+  const totalAvailableCapActive = availableHallsForActive.reduce((sum, h) => sum + getHallUsableCapacity(h), 0);
+  const summary = activeExam?.allocationSummary || {
+    totalEligible: activeExam ? (activeExam.eligibleStudentIds || []).length : 0,
+    totalAllocated: occupiedSeatsActive,
+    hallsUsedCount: usedHallIdsForActiveExam.length,
+    totalSeatsOccupied: occupiedSeatsActive,
+    totalAvailableCapacity: totalAvailableCapActive,
+    remainingSeats: Math.max(0, totalAvailableCapActive - occupiedSeatsActive),
+    unallocatedCount: activeExam ? Math.max(0, (activeExam.eligibleStudentIds || []).length - occupiedSeatsActive) : 0,
+    unallocatedStudents: [],
+    additionalSeatsRequired: 0
+  };
+
+  const combinedSearch = (searchText || query).trim().toLowerCase();
+  const filteredAllocations = activeExamAllocs.filter(a => {
+    if (deptFilter !== 'All' && a.department !== deptFilter) return false;
+    if (semFilter !== 'All' && a.semester !== semFilter) return false;
+    if (hallFilter !== 'All' && a.hallId !== hallFilter) return false;
+    if (combinedSearch) {
+      return `${a.studentName} ${a.usn} ${a.department} ${a.hallNumber} ${a.hallName} ${a.seatNumber}`
+        .toLowerCase()
+        .includes(combinedSearch);
+    }
+    return true;
+  });
+
+  const allDepts = Array.from(new Set(students.map(s => s.department).filter(Boolean)));
+  const allSems = Array.from(new Set(students.map(s => s.semester).filter(Boolean)));
+
+  const handleOpenSeating = (examId) => {
+    setSelectedExamId(examId);
+    const firstAllocHall = examAllocations.find(a => a.examId === examId)?.hallId;
+    if (firstAllocHall) setSelectedHallId(firstAllocHall);
+    setTab('seating');
+  };
+
+  const handleDownloadCsv = () => {
+    if (!activeExam || activeExamAllocs.length === 0) {
+      onNotify?.('Allocate students first before downloading the seating list.');
+      return;
+    }
+    const csv = buildAllocationCsv(filteredAllocations.length > 0 ? filteredAllocations : activeExamAllocs);
+    const safeName = activeExam.name.replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+    downloadTextFile(`JCET_${safeName}_hall_allocation.csv`, csv, 'text/csv;charset=utf-8;');
+    onNotify?.('Downloaded student-wise hall allocation CSV.');
+  };
+
+  const handlePrintPdf = () => {
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.print();
+    }
+  };
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="EXAMINATION CELL · JCET"
+        title="Examination Management"
+        description="Schedule JCET examinations, configure hall capacities, and automatically allocate seats across halls."
+        action={
+          <div className="heading-actions">
+            <button type="button" className="outline-btn" onClick={() => setHallModal({ mode: 'create', hall: null })}>
+              <Plus size={15} /> Add Exam Hall
+            </button>
+            <button type="button" className="primary-btn" onClick={() => setExamModal({ mode: 'create', exam: null })}>
+              <Plus size={15} /> Schedule Exam
+            </button>
+          </div>
+        }
+      />
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div className="stat-icon purple"><Award size={18} /></div>
+          <div className="stat-label">Scheduled Examinations</div>
+          <div className="stat-value">{exams.length}</div>
+          <div className="stat-trend">{exams.filter(e => e.allocationStatus === 'Allocated').length} fully allocated</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon blue"><DoorOpen size={18} /></div>
+          <div className="stat-label">Examination Halls</div>
+          <div className="stat-value">{examHalls.length}</div>
+          <div className="stat-trend">{totalUsableSeatsAllHalls} total usable seats</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon green"><CheckCircle2 size={18} /></div>
+          <div className="stat-label">Allocated ({activeExam?.subjectCode || 'Selected'})</div>
+          <div className="stat-value">{summary.totalAllocated}/{summary.totalEligible}</div>
+          <div className="stat-trend">{summary.hallsUsedCount} hall(s) occupied</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon orange"><AlertTriangle size={18} /></div>
+          <div className="stat-label">Remaining / Unallocated</div>
+          <div className="stat-value">{summary.remainingSeats} / {summary.unallocatedCount}</div>
+          <div className="stat-trend">
+            {summary.unallocatedCount > 0 ? `${summary.additionalSeatsRequired} more seats needed` : 'Capacity healthy'}
+          </div>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <div className="tabs">
+          <button type="button" className={tab === 'exams' ? 'active' : ''} onClick={() => setTab('exams')}>
+            Scheduled Exams ({exams.length})
+          </button>
+          <button type="button" className={tab === 'halls' ? 'active' : ''} onClick={() => setTab('halls')}>
+            Examination Halls ({examHalls.length})
+          </button>
+          <button type="button" className={tab === 'seating' ? 'active' : ''} onClick={() => setTab('seating')}>
+            Seating Layouts &amp; Reports
+          </button>
+        </div>
+        {activeExam && (
+          <div className="toolbar-right">
+            <select value={activeExam.id} onChange={e => setSelectedExamId(e.target.value)}>
+              {exams.map(ex => (
+                <option key={ex.id} value={ex.id}>{ex.name} ({ex.date})</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={examAllocating}
+              onClick={() => onRunAllocation(activeExam.id)}
+            >
+              <Shuffle size={15} /> Automatically Allocate Students
+            </button>
+          </div>
+        )}
+      </div>
+
+      {tab === 'exams' && (
+        <div className="exam-list-grid">
+          {exams.length === 0 ? (
+            <div className="panel empty-state-panel">
+              <Award size={28} />
+              <b>No examinations scheduled yet</b>
+              <p>Click "Schedule Exam" to create an examination and select eligible JCET students.</p>
+            </div>
+          ) : (
+            exams.map(ex => {
+              const exAllocs = examAllocations.filter(a => a.examId === ex.id);
+              const eligibleCount = (ex.eligibleStudentIds || []).length;
+              const usedHalls = Array.from(new Set(exAllocs.map(a => `Hall ${a.hallNumber}`)));
+              return (
+                <div className={`panel exam-card ${ex.id === activeExam?.id ? 'selected-exam' : ''}`} key={ex.id}>
+                  <div className="exam-card-head">
+                    <div>
+                      <span className="eyebrow">{ex.subjectCode} · {ex.semester}</span>
+                      <h3>{ex.name}</h3>
+                      <p>{ex.subjectName} · Faculty: {ex.facultyName}</p>
+                    </div>
+                    <span className={`task-status-badge ${getExamStatusBadgeClass(ex.allocationStatus)}`}>
+                      {ex.allocationStatus || 'Pending'}
+                    </span>
+                  </div>
+
+                  <div className="exam-meta-grid">
+                    <span><CalendarDays size={13} /> <b>{ex.date}</b></span>
+                    <span><Clock3 size={13} /> <b>{ex.startTime} – {ex.endTime}</b></span>
+                    <span><Users size={13} /> <b>{eligibleCount}</b> eligible students</span>
+                    <span><DoorOpen size={13} /> <b>{usedHalls.length ? usedHalls.join(', ') : 'No hall assigned yet'}</b></span>
+                  </div>
+
+                  <div className="exam-dept-row">
+                    {(ex.departments || []).map(d => (
+                      <span className="soft-badge" key={d}>{d}</span>
+                    ))}
+                    <span className="soft-badge good">{exAllocs.length} seated</span>
+                    {ex.allocationSummary?.unallocatedCount > 0 && (
+                      <span className="soft-badge warn">
+                        {ex.allocationSummary.unallocatedCount} unallocated (+{ex.allocationSummary.additionalSeatsRequired} seats needed)
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="exam-card-actions">
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      disabled={examAllocating}
+                      onClick={() => {
+                        setSelectedExamId(ex.id);
+                        onRunAllocation(ex.id);
+                      }}
+                    >
+                      <Shuffle size={14} /> {exAllocs.length > 0 ? 'Re-run Allocation' : 'Automatically Allocate Students'}
+                    </button>
+                    <button type="button" className="outline-btn" onClick={() => handleOpenSeating(ex.id)}>
+                      <LayoutGrid size={14} /> View Seating Grid
+                    </button>
+                    <button type="button" className="icon-btn tiny" title="Edit examination" onClick={() => setExamModal({ mode: 'edit', exam: ex })}>
+                      <Pencil size={13} />
+                    </button>
+                    <button type="button" className="icon-btn tiny danger" title="Delete examination" onClick={() => onDeleteExam(ex)}>
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {tab === 'halls' && (
+        <div className="exam-halls-wrap">
+          <div className="room-grid">
+            {examHalls.map(hall => {
+              const usable = getHallUsableCapacity(hall);
+              const occupiedInActive = activeExamAllocs.filter(a => a.hallId === hall.id).length;
+              const isReservedOther = reservedHallIdsForActive.has(hall.id);
+              const available = Math.max(0, usable - occupiedInActive);
+              return (
+                <div className="panel room-card" key={hall.id}>
+                  <div className="room-top">
+                    <div className="room-icon"><DoorOpen size={18} /></div>
+                    <span className={`room-status ${isReservedOther ? 'busy' : 'available'}`}>
+                      {isReservedOther ? 'Reserved (Time Overlap)' : `${available} seats free`}
+                    </span>
+                  </div>
+                  <h3>{hall.name} (Hall {hall.hallNumber})</h3>
+                  <p>{hall.rows} Rows × {hall.cols} Columns · Raw Capacity {hall.capacity}</p>
+                  <div className="hall-metrics-bar">
+                    <span>Usable: <b>{usable}</b></span>
+                    <span>Occupied: <b>{occupiedInActive}</b></span>
+                    <span>Available: <b>{available}</b></span>
+                  </div>
+                  <div className="hall-card-actions">
+                    <button type="button" className="outline-btn tiny-action-btn" onClick={() => { setSelectedHallId(hall.id); setTab('seating'); }}>
+                      <LayoutGrid size={13} /> View Grid
+                    </button>
+                    <button type="button" className="icon-btn tiny" title="Edit hall" onClick={() => setHallModal({ mode: 'edit', hall })}>
+                      <Pencil size={13} />
+                    </button>
+                    <button type="button" className="icon-btn tiny danger" title="Remove hall" onClick={() => onDeleteHall(hall)}>
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {tab === 'seating' && (
+        <>
+          {!activeExam ? (
+            <div className="panel empty-state-panel">
+              <LayoutGrid size={28} />
+              <b>No examination selected</b>
+              <p>Create an examination first to view hall seating layouts and reports.</p>
+            </div>
+          ) : (
+            <>
+              <div className="panel exam-report-bar">
+                <div className="exam-report-metrics">
+                  <div><span>Eligible</span><b>{summary.totalEligible}</b></div>
+                  <div><span>Allocated</span><b className="text-good">{summary.totalAllocated}</b></div>
+                  <div><span>Halls Used</span><b>{summary.hallsUsedCount}</b></div>
+                  <div><span>Occupied Seats</span><b>{summary.totalSeatsOccupied}</b></div>
+                  <div><span>Remaining Seats</span><b>{summary.remainingSeats}</b></div>
+                  <div>
+                    <span>Unallocated</span>
+                    <b className={summary.unallocatedCount > 0 ? 'text-warn' : ''}>{summary.unallocatedCount}</b>
+                  </div>
+                </div>
+                <div className="exam-export-actions">
+                  <button type="button" className="outline-btn" onClick={handleDownloadCsv}>
+                    <FileSpreadsheet size={14} /> Download Student List (CSV)
+                  </button>
+                  <button type="button" className="outline-btn" onClick={handlePrintPdf}>
+                    <Printer size={14} /> Download PDF / Print Chart
+                  </button>
+                </div>
+              </div>
+
+              {summary.unallocatedCount > 0 && (
+                <div className="timetable-conflict-banner" role="alert">
+                  <AlertTriangle size={18} />
+                  <div className="timetable-conflict-copy">
+                    <b>Insufficient Examination Hall Capacity ({summary.unallocatedCount} unallocated)</b>
+                    <span>
+                      Additional seats required: {summary.additionalSeatsRequired}.{' '}
+                      {(summary.unallocatedStudents || []).length > 0 &&
+                        `Unallocated: ${summary.unallocatedStudents.map(s => `${s.name} (${s.usn})`).join(', ')}`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="panel exam-filters-panel">
+                <div className="task-filter-bar">
+                  <div className="searchbox inline-search">
+                    <Search size={14} />
+                    <input
+                      value={searchText}
+                      onChange={e => setSearchText(e.target.value)}
+                      placeholder="Search student name or USN..."
+                    />
+                  </div>
+                  <div className="task-filter-selects">
+                    <select value={deptFilter} onChange={e => setDeptFilter(e.target.value)}>
+                      <option value="All">All Departments</option>
+                      {allDepts.map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                    <select value={semFilter} onChange={e => setSemFilter(e.target.value)}>
+                      <option value="All">All Semesters</option>
+                      {allSems.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <select value={hallFilter} onChange={e => setHallFilter(e.target.value)}>
+                      <option value="All">All Halls</option>
+                      {examHalls.map(h => <option key={h.id} value={h.id}>Hall {h.hallNumber} ({h.name})</option>)}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="panel exam-hall-picker">
+                <div className="panel-head">
+                  <div>
+                    <h3>Interactive Hall Seating Visualization</h3>
+                    <p>Select a hall to inspect its row × column arrangement and department spacing.</p>
+                  </div>
+                  <div className="hall-tabs-inline">
+                    {examHalls.map(h => {
+                      const count = activeExamAllocs.filter(a => a.hallId === h.id).length;
+                      return (
+                        <button
+                          key={h.id}
+                          type="button"
+                          className={`slot-chip ${selectedHall?.id === h.id ? 'active' : ''}`}
+                          onClick={() => setSelectedHallId(h.id)}
+                        >
+                          Hall {h.hallNumber} ({count}/{getHallUsableCapacity(h)})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <ExamSeatingGrid
+                  exam={activeExam}
+                  hall={selectedHall}
+                  hallAllocations={activeExamAllocs.filter(a => a.hallId === selectedHall?.id)}
+                />
+              </div>
+
+              <div className="panel table-panel" style={{ marginTop: 18 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>STUDENT</th>
+                      <th>USN / ROLL NO</th>
+                      <th>DEPARTMENT &amp; SEM</th>
+                      <th>HALL</th>
+                      <th>ROW</th>
+                      <th>SEAT NO</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAllocations.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="empty-cell">
+                          {activeExamAllocs.length === 0
+                            ? 'No seats allocated yet for this examination. Click "Automatically Allocate Students" above.'
+                            : 'No allocated students match the active search/filter criteria.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredAllocations.map(a => (
+                        <tr key={a.id}>
+                          <td><b>{a.studentName}</b><span className="table-sub">Batch {a.batch}</span></td>
+                          <td><code>{a.usn}</code></td>
+                          <td>{a.department}<span className="table-sub">{a.semester}</span></td>
+                          <td><b>Hall {a.hallNumber}</b><span className="table-sub">{a.hallName}</span></td>
+                          <td>Row {a.row} (Col {a.col})</td>
+                          <td><span className="soft-badge good">{a.seatNumber}</span></td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {examModal && (
+        <ExamFormModal
+          initialExam={examModal.exam}
+          students={students}
+          subjects={subjects}
+          onClose={() => setExamModal(null)}
+          onSave={(draft) => {
+            const res = onSaveExam(draft);
+            if (res?.ok) {
+              setSelectedExamId(res.exam.id);
+              setExamModal(null);
+            }
+            return res;
+          }}
+        />
+      )}
+
+      {hallModal && (
+        <HallFormModal
+          initialHall={hallModal.hall}
+          onClose={() => setHallModal(null)}
+          onSave={(draft) => {
+            const res = onSaveHall(draft);
+            if (res?.ok) {
+              setSelectedHallId(res.hall.id);
+              setHallModal(null);
+            }
+            return res;
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function ExamFormModal({ initialExam, students, subjects, onClose, onSave }) {
+  const isEditing = Boolean(initialExam?.id);
+  const availableDepts = ['Electronics', 'Computer Science', 'Mechanical', 'Civil', 'Electrical'];
+  const [name, setName] = useState(initialExam?.name || '');
+  const [departments, setDepartments] = useState(
+    initialExam?.departments?.length ? initialExam.departments : ['Electronics']
+  );
+  const [semester, setSemester] = useState(initialExam?.semester || 'Semester 3');
+  const [subjectCode, setSubjectCode] = useState(initialExam?.subjectCode || subjects[0]?.code || 'EC301');
+  const [subjectName, setSubjectName] = useState(initialExam?.subjectName || subjects[0]?.name || 'Digital Electronics');
+  const [facultyName, setFacultyName] = useState(initialExam?.facultyName || subjects[0]?.faculty || 'Dr. Ananya Rao');
+  const [date, setDate] = useState(initialExam?.date || '2026-12-20');
+  const [startTime, setStartTime] = useState(initialExam?.startTime || '09:30');
+  const [endTime, setEndTime] = useState(initialExam?.endTime || '11:30');
+  const [eligibleStudentIds, setEligibleStudentIds] = useState(
+    initialExam?.eligibleStudentIds?.length
+      ? initialExam.eligibleStudentIds
+      : students.filter(s => s.department === 'Electronics').map(s => s.id)
+  );
+  const [err, setErr] = useState('');
+
+  const handleSubjectPick = (code) => {
+    setSubjectCode(code);
+    const match = subjects.find(s => s.code === code);
+    if (match) {
+      setSubjectName(match.name);
+      setFacultyName(match.faculty);
+    }
+  };
+
+  const toggleDepartment = (dept) => {
+    setDepartments(prev =>
+      prev.includes(dept) ? prev.filter(d => d !== dept) : [...prev, dept]
+    );
+  };
+
+  const toggleStudent = (stuId) => {
+    setEligibleStudentIds(prev =>
+      prev.includes(stuId) ? prev.filter(id => id !== stuId) : [...prev, stuId]
+    );
+  };
+
+  const selectMatchingStudents = () => {
+    const matched = students
+      .filter(s => (departments.length === 0 || departments.includes(s.department)) && (!semester || s.semester === semester))
+      .map(s => s.id);
+    setEligibleStudentIds(matched);
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    const res = onSave({
+      id: initialExam?.id,
+      name,
+      departments,
+      semester,
+      subjectCode,
+      subjectName,
+      facultyName,
+      date,
+      startTime,
+      endTime,
+      eligibleStudentIds
+    });
+    if (res && !res.ok) setErr(res.error);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal resolve-modal" onClick={e => e.stopPropagation()} onSubmit={submit}>
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">EXAMINATION SCHEDULE</span>
+            <h2>{isEditing ? 'Edit Examination' : 'Schedule New Examination'}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X /></button>
+        </div>
+
+        {err && <div className="error" role="alert"><AlertCircle size={15} /><span>{err}</span></div>}
+
+        <Field label="Examination Name">
+          <input
+            value={name}
+            onChange={e => { setName(e.target.value); setErr(''); }}
+            placeholder="e.g., Internal Assessment 1 or Semester Examination"
+            required
+          />
+        </Field>
+
+        <div className="form-row">
+          <Field label="Subject">
+            <select value={subjectCode} onChange={e => handleSubjectPick(e.target.value)}>
+              {subjects.map(s => (
+                <option key={s.id} value={s.code}>{s.code} · {s.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Semester">
+            <select value={semester} onChange={e => setSemester(e.target.value)}>
+              {['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4', 'Semester 5', 'Semester 6', 'Semester 7', 'Semester 8'].map(sem => (
+                <option key={sem} value={sem}>{sem}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div className="form-row">
+          <Field label="Subject Title (Editable)">
+            <input value={subjectName} onChange={e => setSubjectName(e.target.value)} required />
+          </Field>
+          <Field label="Coordinator / Faculty">
+            <input value={facultyName} onChange={e => setFacultyName(e.target.value)} />
+          </Field>
+        </div>
+
+        <div className="field">
+          <span>Participating Departments (Multi-Department Supported)</span>
+          <div className="exam-dept-checks">
+            {availableDepts.map(dept => (
+              <label key={dept} className={`slot-chip ${departments.includes(dept) ? 'active' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={departments.includes(dept)}
+                  onChange={() => toggleDepartment(dept)}
+                  style={{ display: 'none' }}
+                />
+                {dept}
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="form-row">
+          <Field label="Examination Date">
+            <input type="date" value={date} onChange={e => setDate(e.target.value)} required />
+          </Field>
+          <div className="form-row">
+            <Field label="Start Time">
+              <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)} required />
+            </Field>
+            <Field label="End Time">
+              <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} required />
+            </Field>
+          </div>
+        </div>
+
+        <div className="field">
+          <div className="eligible-head">
+            <span>Eligible Student List ({eligibleStudentIds.length} selected)</span>
+            <button type="button" className="text-btn" onClick={selectMatchingStudents}>
+              Select matching dept/sem students
+            </button>
+          </div>
+          <div className="eligible-student-box">
+            {students.map(stu => (
+              <label key={stu.id} className="eligible-student-row">
+                <input
+                  type="checkbox"
+                  checked={eligibleStudentIds.includes(stu.id)}
+                  onChange={() => toggleStudent(stu.id)}
+                />
+                <span><b>{stu.name}</b> <small>({stu.usn} · {stu.department} · {stu.semester})</small></span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary-btn">
+            {isEditing ? 'Save Examination' : 'Create Examination'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function HallFormModal({ initialHall, onClose, onSave }) {
+  const isEditing = Boolean(initialHall?.id);
+  const [name, setName] = useState(initialHall?.name || '');
+  const [hallNumber, setHallNumber] = useState(initialHall?.hallNumber || '');
+  const [rows, setRows] = useState(initialHall?.rows || 5);
+  const [cols, setCols] = useState(initialHall?.cols || 10);
+  const [capacity, setCapacity] = useState(initialHall?.capacity || 50);
+  const [usableSeats, setUsableSeats] = useState(initialHall?.usableSeats || 50);
+  const [err, setErr] = useState('');
+
+  const handleDimensionChange = (nextRows, nextCols) => {
+    const r = Number(nextRows) || 1;
+    const c = Number(nextCols) || 1;
+    const prod = r * c;
+    setRows(r);
+    setCols(c);
+    setCapacity(prod);
+    setUsableSeats(prod);
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    const res = onSave({
+      id: initialHall?.id,
+      name,
+      hallNumber,
+      rows,
+      cols,
+      capacity,
+      usableSeats
+    });
+    if (res && !res.ok) setErr(res.error);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" onClick={e => e.stopPropagation()} onSubmit={submit}>
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">EXAMINATION INFRASTRUCTURE</span>
+            <h2>{isEditing ? 'Edit Examination Hall' : 'Add Examination Hall'}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X /></button>
+        </div>
+
+        {err && <div className="error" role="alert"><AlertCircle size={15} /><span>{err}</span></div>}
+
+        <div className="form-row">
+          <Field label="Hall Name">
+            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g., Examination Hall A" required />
+          </Field>
+          <Field label="Hall Number">
+            <input value={hallNumber} onChange={e => setHallNumber(e.target.value)} placeholder="e.g., 104" required />
+          </Field>
+        </div>
+
+        <div className="form-row">
+          <Field label="Rows">
+            <input
+              type="number"
+              min="1"
+              max="30"
+              value={rows}
+              onChange={e => handleDimensionChange(e.target.value, cols)}
+              required
+            />
+          </Field>
+          <Field label="Columns">
+            <input
+              type="number"
+              min="1"
+              max="30"
+              value={cols}
+              onChange={e => handleDimensionChange(rows, e.target.value)}
+              required
+            />
+          </Field>
+        </div>
+
+        <div className="form-row">
+          <Field label="Total Seating Capacity">
+            <input type="number" min="1" value={capacity} onChange={e => setCapacity(e.target.value)} required />
+          </Field>
+          <Field label="Usable Seats (Max Allocated)">
+            <input type="number" min="1" value={usableSeats} onChange={e => setUsableSeats(e.target.value)} required />
+          </Field>
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary-btn">
+            {isEditing ? 'Save Hall' : 'Add Hall'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function FacultyExaminationView({ user, exams, examHalls, examAllocations, subjects, people, query }) {
+  const authorizedExams = useMemo(
+    () => getAuthorizedExamsForFaculty(exams, user, subjects, people),
+    [exams, user, subjects, people]
+  );
+  const [selectedExamId, setSelectedExamId] = useState(() => authorizedExams[0]?.id || '');
+  const activeExam = authorizedExams.find(e => e.id === selectedExamId) || authorizedExams[0] || null;
+  const activeAllocs = activeExam ? examAllocations.filter(a => a.examId === activeExam.id) : [];
+  const usedHallIds = Array.from(new Set(activeAllocs.map(a => a.hallId)));
+  const [selectedHallId, setSelectedHallId] = useState(() => usedHallIds[0] || '');
+  const selectedHall = examHalls.find(h => h.id === selectedHallId) || examHalls.find(h => h.id === usedHallIds[0]) || null;
+
+  const q = query.trim().toLowerCase();
+  const filteredAllocs = activeAllocs.filter(a =>
+    !q || `${a.studentName} ${a.usn} ${a.department} ${a.hallNumber} ${a.seatNumber}`.toLowerCase().includes(q)
+  );
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="FACULTY EXAMINATION VIEW · JCET"
+        title="Examinations & Seating Plans"
+        description={`Relevant examination schedules and read-only seating layouts for ${user.name}.`}
+        action={
+          <span className="soft-badge">
+            <ShieldCheck size={13} /> Read-only · Managed by Exam Cell
+          </span>
+        }
+      />
+
+      {authorizedExams.length === 0 ? (
+        <div className="panel empty-state-panel">
+          <Award size={28} />
+          <b>No authorized examinations found</b>
+          <p>Examinations matching your assigned subjects or department will appear here automatically.</p>
+        </div>
+      ) : (
+        <>
+          <div className="exam-list-grid" style={{ marginBottom: 18 }}>
+            {authorizedExams.map(ex => {
+              const exAllocs = examAllocations.filter(a => a.examId === ex.id);
+              const halls = Array.from(new Set(exAllocs.map(a => `Hall ${a.hallNumber}`)));
+              return (
+                <div
+                  className={`panel exam-card ${ex.id === activeExam?.id ? 'selected-exam' : ''}`}
+                  key={ex.id}
+                >
+                  <div className="exam-card-head">
+                    <div>
+                      <span className="eyebrow">{ex.subjectCode} · {ex.semester}</span>
+                      <h3>{ex.name}</h3>
+                      <p>{ex.subjectName} · Coordinator: {ex.facultyName}</p>
+                    </div>
+                    <span className={`task-status-badge ${getExamStatusBadgeClass(ex.allocationStatus)}`}>
+                      {ex.allocationStatus || 'Pending'}
+                    </span>
+                  </div>
+                  <div className="exam-meta-grid">
+                    <span><CalendarDays size={13} /> <b>{ex.date}</b></span>
+                    <span><Clock3 size={13} /> <b>{ex.startTime} – {ex.endTime}</b></span>
+                    <span><DoorOpen size={13} /> <b>{halls.length ? halls.join(', ') : 'Awaiting hall allocation'}</b></span>
+                    <span><Users size={13} /> <b>{exAllocs.length}</b> seated students</span>
+                  </div>
+                  <div className="exam-card-actions">
+                    <button
+                      type="button"
+                      className={ex.id === activeExam?.id ? 'primary-btn' : 'outline-btn'}
+                      onClick={() => setSelectedExamId(ex.id)}
+                    >
+                      <LayoutGrid size={14} /> Inspect Seating Plan
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {activeExam && (
+            <>
+              <div className="panel exam-hall-picker">
+                <div className="panel-head">
+                  <div>
+                    <h3>{activeExam.name} — Assigned Hall Layout</h3>
+                    <p>{activeExam.date} · {activeExam.startTime}–{activeExam.endTime}</p>
+                  </div>
+                  <div className="hall-tabs-inline">
+                    {usedHallIds.map(hid => {
+                      const h = examHalls.find(item => item.id === hid);
+                      if (!h) return null;
+                      return (
+                        <button
+                          key={hid}
+                          type="button"
+                          className={`slot-chip ${selectedHall?.id === hid ? 'active' : ''}`}
+                          onClick={() => setSelectedHallId(hid)}
+                        >
+                          Hall {h.hallNumber}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                {selectedHall ? (
+                  <ExamSeatingGrid
+                    exam={activeExam}
+                    hall={selectedHall}
+                    hallAllocations={activeAllocs.filter(a => a.hallId === selectedHall.id)}
+                  />
+                ) : (
+                  <div className="empty-state-inline">
+                    Examination hall seating has not been allocated by Admin yet.
+                  </div>
+                )}
+              </div>
+
+              <div className="panel table-panel" style={{ marginTop: 18 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>STUDENT</th>
+                      <th>USN</th>
+                      <th>DEPARTMENT</th>
+                      <th>HALL</th>
+                      <th>ROW &amp; SEAT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAllocs.length === 0 ? (
+                      <tr><td colSpan={5} className="empty-cell">No seating allocations published yet for this examination.</td></tr>
+                    ) : (
+                      filteredAllocs.map(a => (
+                        <tr key={a.id}>
+                          <td><b>{a.studentName}</b><span className="table-sub">Batch {a.batch}</span></td>
+                          <td><code>{a.usn}</code></td>
+                          <td>{a.department}</td>
+                          <td><b>Hall {a.hallNumber}</b><span className="table-sub">{a.hallName}</span></td>
+                          <td>Row {a.row} · <span className="soft-badge good">{a.seatNumber}</span></td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function StudentExaminationView({ user, student, exams, examHalls, examAllocations }) {
+  const myAllocations = useMemo(() => {
+    return examAllocations.filter(a =>
+      (student?.id && a.studentId === student.id) ||
+      (student?.usn && a.usn === student.usn)
+    );
+  }, [examAllocations, student]);
+
+  const myRelevantExams = useMemo(() => {
+    return exams.filter(ex => {
+      const eligible = Array.isArray(ex.eligibleStudentIds) ? ex.eligibleStudentIds : [];
+      if (student?.id && eligible.includes(student.id)) return true;
+      return myAllocations.some(a => a.examId === ex.id);
+    });
+  }, [exams, student, myAllocations]);
+
+  const allocatedCount = myRelevantExams.filter(ex => myAllocations.some(a => a.examId === ex.id)).length;
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="STUDENT EXAMINATION PORTAL · JCET"
+        title="My Examination Details"
+        description={`Personal examination schedule and assigned hall seating for ${student?.name || user.name} (${student?.usn || 'Student'}).`}
+        action={
+          <span className="soft-badge">
+            <ShieldCheck size={13} /> Personal Hall Ticket Info
+          </span>
+        }
+      />
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div className="stat-icon purple"><Award size={18} /></div>
+          <div className="stat-label">Upcoming Examinations</div>
+          <div className="stat-value">{myRelevantExams.length}</div>
+          <div className="stat-trend">{student?.department || 'Academic'} · {student?.semester || 'Active'}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon green"><DoorOpen size={18} /></div>
+          <div className="stat-label">Halls &amp; Seats Assigned</div>
+          <div className="stat-value">{allocatedCount}</div>
+          <div className="stat-trend">Verified seat allocations</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon blue"><Users size={18} /></div>
+          <div className="stat-label">USN / Roll Number</div>
+          <div className="stat-value" style={{ fontSize: 16 }}>{student?.usn || '—'}</div>
+          <div className="stat-trend">Section {student?.batch || '—'}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon orange"><Clock3 size={18} /></div>
+          <div className="stat-label">Pending Allocations</div>
+          <div className="stat-value">{Math.max(0, myRelevantExams.length - allocatedCount)}</div>
+          <div className="stat-trend">Awaiting exam cell publish</div>
+        </div>
+      </div>
+
+      {myRelevantExams.length === 0 ? (
+        <div className="panel empty-state-panel">
+          <Award size={28} />
+          <b>No upcoming examinations</b>
+          <p>Your upcoming examination schedules and assigned hall seats will appear here once published.</p>
+        </div>
+      ) : (
+        <div className="student-exam-grid">
+          {myRelevantExams.map(ex => {
+            const seat = myAllocations.find(a => a.examId === ex.id);
+            const hall = seat ? examHalls.find(h => h.id === seat.hallId) : null;
+            return (
+              <div className="panel student-exam-card" key={ex.id}>
+                <div className="exam-card-head">
+                  <div>
+                    <span className="eyebrow">{ex.subjectCode} · {ex.semester}</span>
+                    <h3>{ex.name}</h3>
+                    <p>{ex.subjectName}</p>
+                  </div>
+                  <span className={`task-status-badge ${seat ? 'tone-green' : 'tone-yellow'}`}>
+                    {seat ? 'Seat Assigned' : 'Pending Allocation'}
+                  </span>
+                </div>
+
+                <div className="exam-meta-grid">
+                  <span><CalendarDays size={13} /> Date: <b>{ex.date}</b></span>
+                  <span><Clock3 size={13} /> Time: <b>{ex.startTime} – {ex.endTime}</b></span>
+                </div>
+
+                {seat ? (
+                  <div className="student-seat-ticket">
+                    <div>
+                      <span>Assigned Examination Hall</span>
+                      <b>{seat.hallName}</b>
+                    </div>
+                    <div>
+                      <span>Hall Number</span>
+                      <b>Hall {seat.hallNumber}</b>
+                    </div>
+                    <div>
+                      <span>Row Number</span>
+                      <b>Row {seat.row}</b>
+                    </div>
+                    <div>
+                      <span>Seat Number</span>
+                      <b className="seat-highlight">{seat.seatNumber}</b>
+                    </div>
+                    {hall && (
+                      <small className="ticket-note">
+                        Seat position: Row {seat.row}, Column {seat.col} · Please report 15 minutes before {ex.startTime}.
+                      </small>
+                    )}
+                  </div>
+                ) : (
+                  <div className="empty-state-inline">
+                    Hall and seat allocation is pending. You will be notified once the JCET Examination Cell assigns seats.
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
   );
 }
 
