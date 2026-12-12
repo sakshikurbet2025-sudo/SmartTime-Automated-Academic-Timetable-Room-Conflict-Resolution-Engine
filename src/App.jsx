@@ -5,7 +5,9 @@ import {
   CheckCircle2, Menu, X, LogOut, ChevronDown, MoreHorizontal,
   CalendarCheck, Building2, BarChart3, WandSparkles, Trash2, Pencil, Save,
   ShieldCheck, ArrowUpRight, Sun, Moon, Eye, EyeOff, ArrowLeft,
-  Bell, Lock, UserCheck, BookOpenCheck, Compass
+  Bell, Lock, UserCheck, BookOpenCheck, Compass, ClipboardCheck,
+  Megaphone, CheckCheck, CalendarRange, AlertCircle, Info, Send,
+  Filter, TrendingUp, History, Check, XCircle
 } from 'lucide-react';
 
 const DEMO_USERS = [
@@ -27,9 +29,9 @@ const LOGIN_PATHS = {
 };
 
 const ROLE_ALLOWED_PAGES = {
-  Student: ['Overview', 'Timetable'],
-  Faculty: ['Overview', 'Timetable', 'Subjects'],
-  Admin: ['Overview', 'Timetable', 'Schedule builder', 'People', 'Subjects', 'Classrooms', 'Reports']
+  Student: ['Overview', 'Timetable', 'Attendance', 'Announcements', 'Notifications'],
+  Faculty: ['Overview', 'Timetable', 'Attendance', 'Announcements', 'Notifications', 'Subjects'],
+  Admin: ['Overview', 'Timetable', 'Schedule builder', 'People', 'Subjects', 'Classrooms', 'Attendance', 'Announcements', 'Notifications', 'Reports']
 };
 
 const PORTAL_CONFIG = {
@@ -210,16 +212,511 @@ const seedPeople = [
   { id: 1, name: 'Dr. Ananya Rao', email: 'ananya.rao@college.edu', type: 'Faculty', department: 'Electronics', status: 'Active' },
   { id: 2, name: 'Prof. Kiran Rao', email: 'kiran.rao@college.edu', type: 'Faculty', department: 'Electronics', status: 'Active' },
   { id: 3, name: 'Prof. Neha Kulkarni', email: 'neha.k@college.edu', type: 'Faculty', department: 'Computer Science', status: 'Active' },
-  { id: 4, name: 'Pranav Shah', email: 'pranav.shah@student.edu', type: 'Student', department: 'ECE · Semester 3', status: 'Active' },
+  { id: 4, name: 'Pranav Shah', email: 'student@smarttime.com', type: 'Student', department: 'ECE · Semester 3', status: 'Active' },
   { id: 5, name: 'Ishita Desai', email: 'ishita.desai@student.edu', type: 'Student', department: 'ECE · Semester 3', status: 'Active' }
 ];
 const seedSubjects = [
-  { id: 1, code: 'EC301', name: 'Digital Electronics', faculty: 'Dr. Ananya Rao', hours: 4 },
-  { id: 2, code: 'EC302', name: 'Signals & Systems', faculty: 'Prof. Kiran Rao', hours: 3 },
-  { id: 3, code: 'EC304', name: 'Analog Electronics', faculty: 'Dr. Ananya Rao', hours: 3 },
-  { id: 4, code: 'CS303', name: 'Data Structures', faculty: 'Prof. Neha Kulkarni', hours: 3 },
-  { id: 5, code: 'EC306', name: 'Computer Organization', faculty: 'Prof. Neha Kulkarni', hours: 3 }
+  { id: 1, code: 'EC301', name: 'Digital Electronics', faculty: 'Dr. Ananya Rao', hours: 4, department: 'Electronics', batches: ['ECE-A'] },
+  { id: 2, code: 'EC302', name: 'Signals & Systems', faculty: 'Prof. Kiran Rao', hours: 3, department: 'Electronics', batches: ['ECE-A'] },
+  { id: 3, code: 'EC304', name: 'Analog Electronics', faculty: 'Dr. Ananya Rao', hours: 3, department: 'Electronics', batches: ['ECE-A'] },
+  { id: 4, code: 'CS303', name: 'Data Structures', faculty: 'Prof. Neha Kulkarni', hours: 3, department: 'Computer Science', batches: ['ECE-A', 'CSE-A'] },
+  { id: 5, code: 'EC306', name: 'Computer Organization', faculty: 'Prof. Neha Kulkarni', hours: 3, department: 'Electronics', batches: ['ECE-A'] }
 ];
+
+// Clearly identified sample student-to-class dataset for frontend demonstration
+const seedStudents = [
+  { id: 'STU-1', name: 'Pranav Shah', usn: '1ST24EC001', email: 'student@smarttime.com', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-2', name: 'Ishita Desai', usn: '1ST24EC002', email: 'ishita.desai@student.edu', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-3', name: 'Rohan Verma', usn: '1ST24EC003', email: 'rohan.verma@student.edu', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-4', name: 'Meera Nair', usn: '1ST24EC004', email: 'meera.nair@student.edu', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-5', name: 'Kabir Joshi', usn: '1ST24EC005', email: 'kabir.joshi@student.edu', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-6', name: 'Aarohi Iyer', usn: '1ST24CS001', email: 'aarohi.iyer@student.edu', department: 'Computer Science', batch: 'CSE-A', semester: 'Semester 3' },
+  { id: 'STU-7', name: 'Vivaan Patel', usn: '1ST24CS002', email: 'vivaan.patel@student.edu', department: 'Computer Science', batch: 'CSE-A', semester: 'Semester 3' }
+];
+
+const ATTENDANCE_STATUSES = ['Present', 'Absent', 'On Duty'];
+const ATTENDANCE_THRESHOLD = 75;
+const ANNOUNCEMENT_CATEGORIES = ['General', 'Academic', 'Examination', 'Events', 'Urgent'];
+const ANNOUNCEMENT_PRIORITIES = ['Low', 'Normal', 'High', 'Urgent'];
+const ANNOUNCEMENT_AUDIENCES = ['Everyone', 'Students', 'Faculty', 'Department', 'Class'];
+
+function buildAttendanceId(studentId, subjectCode, batch, date) {
+  return `${studentId}__${subjectCode}__${batch}__${date}`;
+}
+
+function makeSeedAttendanceRecord(student, subjectCode, subjectName, faculty, date, status) {
+  return {
+    id: buildAttendanceId(student.id, subjectCode, student.batch, date),
+    studentId: student.id,
+    studentName: student.name,
+    usn: student.usn,
+    department: student.department,
+    batch: student.batch,
+    subjectCode,
+    subjectName,
+    faculty,
+    date,
+    status,
+    updatedAt: `${date}T10:30:00.000Z`,
+    updatedBy: faculty
+  };
+}
+
+const seedAttendance = [
+  // EC301 - Digital Electronics (Dr. Ananya Rao)
+  makeSeedAttendanceRecord(seedStudents[0], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[1], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[2], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-08', 'Absent'),
+  makeSeedAttendanceRecord(seedStudents[3], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[4], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-08', 'Present'),
+
+  makeSeedAttendanceRecord(seedStudents[0], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-10', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[1], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-10', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[2], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-10', 'Absent'),
+  makeSeedAttendanceRecord(seedStudents[3], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-10', 'On Duty'),
+  makeSeedAttendanceRecord(seedStudents[4], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-10', 'Present'),
+
+  makeSeedAttendanceRecord(seedStudents[0], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[1], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Absent'),
+  makeSeedAttendanceRecord(seedStudents[2], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[3], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[4], 'EC301', 'Digital Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Present'),
+
+  // EC304 - Analog Electronics (Dr. Ananya Rao)
+  makeSeedAttendanceRecord(seedStudents[0], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-09', 'Absent'),
+  makeSeedAttendanceRecord(seedStudents[1], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-09', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[2], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-09', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[3], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-09', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[4], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-09', 'Absent'),
+
+  makeSeedAttendanceRecord(seedStudents[0], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[1], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[2], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Absent'),
+  makeSeedAttendanceRecord(seedStudents[3], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[4], 'EC304', 'Analog Electronics', 'Dr. Ananya Rao', '2026-12-11', 'Present'),
+
+  // EC302 - Signals & Systems (Prof. Kiran Rao)
+  makeSeedAttendanceRecord(seedStudents[0], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[1], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[2], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[3], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-08', 'Absent'),
+  makeSeedAttendanceRecord(seedStudents[4], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-08', 'Present'),
+
+  makeSeedAttendanceRecord(seedStudents[0], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-10', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[1], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-10', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[2], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-10', 'Absent'),
+  makeSeedAttendanceRecord(seedStudents[3], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-10', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[4], 'EC302', 'Signals & Systems', 'Prof. Kiran Rao', '2026-12-10', 'Present'),
+
+  // CS303 - Data Structures (Prof. Neha Kulkarni)
+  makeSeedAttendanceRecord(seedStudents[0], 'CS303', 'Data Structures', 'Prof. Neha Kulkarni', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[1], 'CS303', 'Data Structures', 'Prof. Neha Kulkarni', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[2], 'CS303', 'Data Structures', 'Prof. Neha Kulkarni', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[3], 'CS303', 'Data Structures', 'Prof. Neha Kulkarni', '2026-12-08', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[4], 'CS303', 'Data Structures', 'Prof. Neha Kulkarni', '2026-12-08', 'Absent'),
+  makeSeedAttendanceRecord(seedStudents[5], 'CS303', 'Data Structures', 'Prof. Neha Kulkarni', '2026-12-09', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[6], 'CS303', 'Data Structures', 'Prof. Neha Kulkarni', '2026-12-09', 'Present'),
+
+  // EC306 - Computer Organization (Prof. Neha Kulkarni)
+  makeSeedAttendanceRecord(seedStudents[0], 'EC306', 'Computer Organization', 'Prof. Neha Kulkarni', '2026-12-09', 'On Duty'),
+  makeSeedAttendanceRecord(seedStudents[0], 'EC306', 'Computer Organization', 'Prof. Neha Kulkarni', '2026-12-11', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[1], 'EC306', 'Computer Organization', 'Prof. Neha Kulkarni', '2026-12-11', 'Present'),
+  makeSeedAttendanceRecord(seedStudents[2], 'EC306', 'Computer Organization', 'Prof. Neha Kulkarni', '2026-12-11', 'Absent')
+];
+
+const seedAnnouncements = [
+  {
+    id: 'ANN-101',
+    title: 'Mid-Semester Examination Schedule Released',
+    description: 'Detailed seating arrangements and subject-wise exam slots for Semester 3 are now published. Carry your institutional ID card to all sessions.',
+    category: 'Examination',
+    audience: 'Everyone',
+    targetDepartment: '',
+    targetBatch: '',
+    priority: 'High',
+    publishDate: '2026-12-10',
+    expiryDate: '2026-12-30',
+    status: 'Published',
+    authorName: 'Aarav Mehta',
+    authorRole: 'Admin',
+    createdAt: '2026-12-10T09:00:00.000Z',
+    readBy: []
+  },
+  {
+    id: 'ANN-102',
+    title: 'Digital Electronics Lab Assignment 3 Due',
+    description: 'Submit the Verilog simulation report for synchronous counters in Block A · 204 before Friday 4:00 PM.',
+    category: 'Academic',
+    audience: 'Class',
+    targetDepartment: '',
+    targetBatch: 'ECE-A',
+    priority: 'Normal',
+    publishDate: '2026-12-11',
+    expiryDate: '2026-12-22',
+    status: 'Published',
+    authorName: 'Dr. Ananya Rao',
+    authorRole: 'Faculty',
+    createdAt: '2026-12-11T11:30:00.000Z',
+    readBy: []
+  },
+  {
+    id: 'ANN-103',
+    title: 'Annual Tech Symposium Call for Projects',
+    description: 'Department of Electronics and Computer Science invites project abstracts for the January innovation showcase.',
+    category: 'Events',
+    audience: 'Students',
+    targetDepartment: '',
+    targetBatch: '',
+    priority: 'Normal',
+    publishDate: '2026-12-09',
+    expiryDate: '',
+    status: 'Published',
+    authorName: 'Aarav Mehta',
+    authorRole: 'Admin',
+    createdAt: '2026-12-09T14:00:00.000Z',
+    readBy: []
+  }
+];
+
+const seedNotifications = [
+  {
+    id: 'NOTIF-101',
+    dedupeKey: 'seed-ann-101',
+    type: 'announcement',
+    title: 'New Examination Announcement',
+    description: 'Mid-Semester Examination Schedule Released for Semester 3.',
+    timestamp: '2026-12-10T09:00:00.000Z',
+    targetRoles: ['Student', 'Faculty', 'Admin'],
+    targetEmails: [],
+    targetBatch: '',
+    targetDepartment: '',
+    readBy: []
+  },
+  {
+    id: 'NOTIF-102',
+    dedupeKey: 'seed-ann-102',
+    type: 'academic',
+    title: 'Assignment Reminder · EC301',
+    description: 'Dr. Ananya Rao posted "Digital Electronics Lab Assignment 3 Due" for ECE-A.',
+    timestamp: '2026-12-11T11:30:00.000Z',
+    targetRoles: ['Student', 'Faculty'],
+    targetEmails: [],
+    targetBatch: 'ECE-A',
+    targetDepartment: '',
+    readBy: []
+  },
+  {
+    id: 'NOTIF-103',
+    dedupeKey: 'seed-shortage-pranav-ec304',
+    type: 'attendance_warning',
+    title: 'Attendance Shortage Warning · EC304',
+    description: 'Your Analog Electronics (EC304) attendance is 50%, below the 75% threshold.',
+    timestamp: '2026-12-11T16:00:00.000Z',
+    targetRoles: ['Student'],
+    targetEmails: ['student@smarttime.com'],
+    targetBatch: 'ECE-A',
+    targetDepartment: 'Electronics',
+    readBy: []
+  }
+];
+
+function getTodayIsoDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function formatDateTimeLabel(isoString) {
+  if (!isoString) return { date: '', time: '' };
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return { date: String(isoString), time: '' };
+  const date = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const time = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  return { date, time };
+}
+
+function calcAttendanceStats(records) {
+  const total = records.length;
+  const present = records.filter(r => r.status === 'Present').length;
+  const absent = records.filter(r => r.status === 'Absent').length;
+  const onDuty = records.filter(r => r.status === 'On Duty').length;
+  const hasRecords = total > 0;
+  const percentage = hasRecords ? Math.round((present / total) * 100) : 0;
+  const tone = !hasRecords
+    ? 'neutral'
+    : percentage >= ATTENDANCE_THRESHOLD
+      ? 'green'
+      : percentage >= 65
+        ? 'yellow'
+        : 'red';
+  const isWarning = hasRecords && percentage < ATTENDANCE_THRESHOLD;
+  return { total, present, absent, onDuty, hasRecords, percentage, tone, isWarning };
+}
+
+function getFacultyAssignedSubjects(facultyName, subjectsList, eventsList) {
+  const map = new Map();
+  subjectsList
+    .filter(s => s.faculty === facultyName)
+    .forEach(s => map.set(s.code, {
+      code: s.code,
+      name: s.name,
+      department: s.department || 'Electronics',
+      batches: Array.isArray(s.batches) && s.batches.length ? [...s.batches] : ['ECE-A']
+    }));
+  eventsList
+    .filter(e => e.faculty === facultyName)
+    .forEach(e => {
+      const code = e.code || 'CLASS';
+      const batch = e.batch || 'ECE-A';
+      if (!map.has(code)) {
+        map.set(code, { code, name: e.subject, department: 'Electronics', batches: [batch] });
+      } else {
+        const entry = map.get(code);
+        if (!entry.batches.includes(batch)) entry.batches.push(batch);
+      }
+    });
+  return Array.from(map.values());
+}
+
+function getFacultyAssignedBatches(facultyName, subjectsList, eventsList) {
+  const batches = new Set();
+  getFacultyAssignedSubjects(facultyName, subjectsList, eventsList).forEach(s => {
+    s.batches.forEach(b => batches.add(b));
+  });
+  return Array.from(batches);
+}
+
+function upsertAttendanceRecords({
+  records,
+  actorUser,
+  subjectCode,
+  subjectName,
+  batch,
+  date,
+  entries,
+  subjectsList,
+  eventsList
+}) {
+  if (!actorUser || (actorUser.role !== 'Admin' && actorUser.role !== 'Faculty')) {
+    return { ok: false, error: 'Permission denied: students cannot mark or modify attendance.' };
+  }
+  if (!subjectCode || !batch || !date) {
+    return { ok: false, error: 'Please select a subject, class/section, and date.' };
+  }
+
+  if (actorUser.role === 'Faculty') {
+    const assigned = getFacultyAssignedSubjects(actorUser.name, subjectsList, eventsList);
+    const match = assigned.find(s => s.code === subjectCode && s.batches.includes(batch));
+    if (!match) {
+      return { ok: false, error: 'Permission denied: you can only mark attendance for your assigned subjects and classes.' };
+    }
+  }
+
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return { ok: false, error: 'No students found for the selected class.' };
+  }
+
+  for (const entry of entries) {
+    if (!ATTENDANCE_STATUSES.includes(entry.status)) {
+      return { ok: false, error: `Invalid attendance status for ${entry.studentName || 'student'}.` };
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const byId = new Map();
+  records.forEach(r => byId.set(buildAttendanceId(r.studentId, r.subjectCode, r.batch, r.date), r));
+
+  let updatedExisting = false;
+  entries.forEach(entry => {
+    const id = buildAttendanceId(entry.studentId, subjectCode, batch, date);
+    if (byId.has(id)) updatedExisting = true;
+    byId.set(id, {
+      id,
+      studentId: entry.studentId,
+      studentName: entry.studentName,
+      usn: entry.usn,
+      department: entry.department,
+      batch,
+      subjectCode,
+      subjectName,
+      faculty: actorUser.role === 'Faculty' ? actorUser.name : (entry.faculty || actorUser.name),
+      date,
+      status: entry.status,
+      updatedAt: nowIso,
+      updatedBy: actorUser.name
+    });
+  });
+
+  return {
+    ok: true,
+    nextRecords: Array.from(byId.values()),
+    updatedExisting
+  };
+}
+
+function validateAndSaveAnnouncement({ draft, existingList, actorUser, subjectsList, eventsList }) {
+  if (!actorUser || (actorUser.role !== 'Admin' && actorUser.role !== 'Faculty')) {
+    return { ok: false, error: 'Permission denied: students cannot create or edit announcements.' };
+  }
+
+  const isEditing = Boolean(draft.id);
+  const existingTarget = isEditing ? existingList.find(a => a.id === draft.id) : null;
+  if (isEditing && !existingTarget) {
+    return { ok: false, error: 'Announcement not found.' };
+  }
+  if (isEditing && actorUser.role === 'Faculty' && existingTarget.authorName !== actorUser.name) {
+    return { ok: false, error: 'Permission denied: faculty can only edit their own announcements.' };
+  }
+
+  const title = String(draft.title || '').trim();
+  const description = String(draft.description || '').trim();
+  const category = draft.category || 'General';
+  const priority = draft.priority || 'Normal';
+  const publishDate = String(draft.publishDate || getTodayIsoDate()).trim();
+  const expiryDate = String(draft.expiryDate || '').trim();
+  const status = draft.status === 'Draft' && actorUser.role === 'Admin' ? 'Draft' : 'Published';
+
+  if (!title) return { ok: false, error: 'Please enter an announcement title.' };
+  if (!description) return { ok: false, error: 'Please enter an announcement description.' };
+  if (!ANNOUNCEMENT_CATEGORIES.includes(category)) return { ok: false, error: 'Please select a valid category.' };
+  if (!ANNOUNCEMENT_PRIORITIES.includes(priority)) return { ok: false, error: 'Please select a valid priority.' };
+  if (!publishDate) return { ok: false, error: 'Please select a publication date.' };
+  if (expiryDate && expiryDate < publishDate) {
+    return { ok: false, error: 'Expiry date cannot be earlier than the publication date.' };
+  }
+
+  let audience = draft.audience || 'Everyone';
+  let targetDepartment = String(draft.targetDepartment || '').trim();
+  let targetBatch = String(draft.targetBatch || '').trim();
+
+  if (actorUser.role === 'Faculty') {
+    const allowedBatches = getFacultyAssignedBatches(actorUser.name, subjectsList, eventsList);
+    if (audience !== 'Class') {
+      return { ok: false, error: 'Permission denied: faculty can only publish announcements for their assigned classes.' };
+    }
+    if (!targetBatch || !allowedBatches.includes(targetBatch)) {
+      return { ok: false, error: 'Permission denied: please select one of your assigned classes.' };
+    }
+    targetDepartment = '';
+  } else {
+    if (!ANNOUNCEMENT_AUDIENCES.includes(audience)) {
+      return { ok: false, error: 'Please select a valid target audience.' };
+    }
+    if (audience === 'Department' && !targetDepartment) {
+      return { ok: false, error: 'Please select a target department.' };
+    }
+    if (audience === 'Class' && !targetBatch) {
+      return { ok: false, error: 'Please select a target class or section.' };
+    }
+  }
+
+  const savedItem = {
+    id: isEditing ? existingTarget.id : `ANN-${Date.now()}`,
+    title,
+    description,
+    category,
+    audience,
+    targetDepartment: audience === 'Department' ? targetDepartment : '',
+    targetBatch: audience === 'Class' ? targetBatch : '',
+    priority,
+    publishDate,
+    expiryDate,
+    status,
+    authorName: existingTarget?.authorName || actorUser.name,
+    authorRole: existingTarget?.authorRole || actorUser.role,
+    createdAt: existingTarget?.createdAt || new Date().toISOString(),
+    readBy: existingTarget?.readBy || []
+  };
+
+  const nextList = isEditing
+    ? existingList.map(a => (a.id === savedItem.id ? savedItem : a))
+    : [savedItem, ...existingList];
+
+  return { ok: true, announcement: savedItem, nextList, isEditing };
+}
+
+function isAnnouncementVisibleToUser(announcement, actorUser, studentsList, subjectsList = [], eventsList = []) {
+  if (!actorUser) return false;
+  if (actorUser.role === 'Admin') return true;
+  if (announcement.authorName === actorUser.name) return true;
+  if (announcement.status !== 'Published') return false;
+
+  const today = getTodayIsoDate();
+  if (announcement.expiryDate && announcement.expiryDate < today) return false;
+
+  if (announcement.audience === 'Everyone') return true;
+  if (announcement.audience === 'Students') return actorUser.role === 'Student';
+  if (announcement.audience === 'Faculty') return actorUser.role === 'Faculty';
+
+  if (actorUser.role === 'Student') {
+    const student = studentsList.find(s => s.email.toLowerCase() === actorUser.email.toLowerCase()) || studentsList[0];
+    if (!student) return false;
+    if (announcement.audience === 'Department') return announcement.targetDepartment === student.department;
+    if (announcement.audience === 'Class') return announcement.targetBatch === student.batch;
+  }
+
+  if (actorUser.role === 'Faculty') {
+    const assigned = getFacultyAssignedSubjects(actorUser.name, subjectsList, eventsList);
+    if (announcement.audience === 'Department') {
+      return assigned.some(s => s.department === announcement.targetDepartment);
+    }
+    if (announcement.audience === 'Class') {
+      return assigned.some(s => s.batches.includes(announcement.targetBatch));
+    }
+  }
+  return false;
+}
+
+function isNotificationRelevant(notif, actorUser, studentsList) {
+  if (!actorUser || !notif) return false;
+  const emailLower = actorUser.email.toLowerCase();
+  if (Array.isArray(notif.targetEmails) && notif.targetEmails.length > 0) {
+    return notif.targetEmails.some(em => String(em).toLowerCase() === emailLower);
+  }
+  if (Array.isArray(notif.targetRoles) && notif.targetRoles.length > 0) {
+    if (!notif.targetRoles.includes(actorUser.role)) return false;
+  }
+  if (actorUser.role === 'Student') {
+    const student = studentsList.find(s => s.email.toLowerCase() === emailLower) || studentsList[0];
+    if (notif.targetBatch && student && notif.targetBatch !== student.batch) return false;
+    if (notif.targetDepartment && student && notif.targetDepartment !== student.department) return false;
+  }
+  return true;
+}
+
+function createNotificationRecord({
+  dedupeKey,
+  type,
+  title,
+  description,
+  targetRoles = ['Student', 'Faculty', 'Admin'],
+  targetEmails = [],
+  targetBatch = '',
+  targetDepartment = ''
+}) {
+  return {
+    id: `NOTIF-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    dedupeKey,
+    type,
+    title,
+    description,
+    timestamp: new Date().toISOString(),
+    targetRoles,
+    targetEmails,
+    targetBatch,
+    targetDepartment,
+    readBy: []
+  };
+}
+
+function appendNotificationsUnique(existingList, newItems) {
+  const existingKeys = new Set(existingList.map(n => n.dedupeKey).filter(Boolean));
+  const additions = [];
+  for (const item of newItems) {
+    if (item.dedupeKey && existingKeys.has(item.dedupeKey)) continue;
+    if (item.dedupeKey) existingKeys.add(item.dedupeKey);
+    additions.push(item);
+  }
+  return [...additions, ...existingList];
+}
 
 function validateStoredSession(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -344,14 +841,42 @@ function App() {
   });
   const [people, setPeople] = useState(seedPeople);
   const [subjects, setSubjects] = useState(seedSubjects);
+  const [students] = useState(seedStudents);
+  const [attendanceRecords, setAttendanceRecords] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-attendance');
+      return saved ? JSON.parse(saved) : seedAttendance;
+    } catch {
+      return seedAttendance;
+    }
+  });
+  const [announcements, setAnnouncements] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-announcements');
+      return saved ? JSON.parse(saved) : seedAnnouncements;
+    } catch {
+      return seedAnnouncements;
+    }
+  });
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-notifications');
+      return saved ? JSON.parse(saved) : seedNotifications;
+    } catch {
+      return seedNotifications;
+    }
+  });
   const [query, setQuery] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [classModal, setClassModal] = useState(null);
   const [timetableEditMode, setTimetableEditMode] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
   const [toast, setToast] = useState('');
   const [dark, setDark] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const profileMenuRef = useRef(null);
+  const notifMenuRef = useRef(null);
 
   const notify = (msg) => { setToast(msg); window.setTimeout(() => setToast(''), 2800); };
 
@@ -374,6 +899,9 @@ function App() {
     const onOutsideClick = (e) => {
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
         setProfileMenuOpen(false);
+      }
+      if (notifMenuRef.current && !notifMenuRef.current.contains(e.target)) {
+        setNotifMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onOutsideClick);
@@ -462,9 +990,11 @@ function App() {
     setActive('Overview');
     setShowAdd(false);
     setClassModal(null);
+    setConfirmDialog(null);
     setTimetableEditMode(false);
     setMobileOpen(false);
     setProfileMenuOpen(false);
+    setNotifMenuOpen(false);
     setQuery('');
     navigatePath('/', false);
   };
@@ -493,6 +1023,30 @@ function App() {
     localStorage.setItem('smarttime-events', JSON.stringify(next));
   };
 
+  const persistAttendance = (next) => {
+    setAttendanceRecords(next);
+    localStorage.setItem('smarttime-attendance', JSON.stringify(next));
+  };
+
+  const persistAnnouncements = (next) => {
+    setAnnouncements(next);
+    localStorage.setItem('smarttime-announcements', JSON.stringify(next));
+  };
+
+  const persistNotifications = (next) => {
+    setNotifications(next);
+    localStorage.setItem('smarttime-notifications', JSON.stringify(next));
+  };
+
+  const pushNotifications = (newItems) => {
+    if (!newItems || newItems.length === 0) return;
+    setNotifications(prev => {
+      const next = appendNotificationsUnique(prev, newItems);
+      localStorage.setItem('smarttime-notifications', JSON.stringify(next));
+      return next;
+    });
+  };
+
   const saveEvents = (next) => {
     if (!requireAdminRole('update timetables')) return;
     persistEvents(next);
@@ -516,6 +1070,16 @@ function App() {
       }));
     });
     saveEvents(generated);
+    pushNotifications([
+      createNotificationRecord({
+        dedupeKey: `tt-gen-${Date.now()}`,
+        type: 'timetable',
+        title: 'New Timetable Published',
+        description: 'A new weekly timetable draft for Batch ECE-A has been generated by Admin.',
+        targetRoles: ['Student', 'Faculty'],
+        targetBatch: 'ECE-A'
+      })
+    ]);
     notify('A new timetable draft has been generated.');
   };
 
@@ -541,6 +1105,7 @@ function App() {
 
   const saveClassEvent = (eventData, excludeId = null) => {
     const verified = validateStoredSession(user);
+    const previous = excludeId !== null ? events.find(e => e.id === excludeId) : null;
     const result = validateClassEventChange(eventData, events, verified, excludeId);
     if (!result.ok) {
       return result;
@@ -553,6 +1118,28 @@ function App() {
     persistEvents(next);
     setClassModal(null);
     setShowAdd(false);
+
+    const ev = result.event;
+    const roomChanged = Boolean(previous && previous.room !== ev.room);
+    const notifTitle = roomChanged
+      ? `Classroom Changed · ${ev.subject}`
+      : excludeId !== null
+        ? `Timetable Updated · ${ev.subject}`
+        : `New Class Scheduled · ${ev.subject}`;
+    const notifDesc = roomChanged
+      ? `${ev.subject} (${ev.batch}) moved from ${previous.room} to ${ev.room} on ${ev.day} (${ev.start} – ${ev.end}).`
+      : `${ev.subject} (${ev.batch}) scheduled on ${ev.day} (${ev.start} – ${ev.end}) in ${ev.room} with ${ev.faculty}.`;
+
+    pushNotifications([
+      createNotificationRecord({
+        dedupeKey: `tt-${ev.id}-${ev.day}-${ev.start}-${ev.end}-${ev.room}-${Date.now()}`,
+        type: roomChanged ? 'classroom' : 'timetable',
+        title: notifTitle,
+        description: notifDesc,
+        targetRoles: ['Student', 'Faculty', 'Admin'],
+        targetBatch: ev.batch || 'ECE-A'
+      })
+    ]);
 
     const detected = findConflicts(next);
     if (detected.length > 0) {
@@ -577,8 +1164,194 @@ function App() {
     }
     persistEvents(events.filter(e => e.id !== id));
     if (classModal?.event?.id === id) setClassModal(null);
+    pushNotifications([
+      createNotificationRecord({
+        dedupeKey: `tt-del-${id}-${Date.now()}`,
+        type: 'timetable',
+        title: `Class Cancelled · ${target.subject}`,
+        description: `${target.subject} on ${target.day} (${target.start} – ${target.end}) in ${target.room} was removed.`,
+        targetRoles: ['Student', 'Faculty', 'Admin'],
+        targetBatch: target.batch || 'ECE-A'
+      })
+    ]);
     notify('Class removed from timetable.');
     return true;
+  };
+
+  const saveAttendanceBatch = ({ subjectCode, subjectName, batch, date, entries }) => {
+    const verified = validateStoredSession(user);
+    const res = upsertAttendanceRecords({
+      records: attendanceRecords,
+      actorUser: verified,
+      subjectCode,
+      subjectName,
+      batch,
+      date,
+      entries,
+      subjectsList: subjects,
+      eventsList: events
+    });
+    if (!res.ok) return res;
+
+    persistAttendance(res.nextRecords);
+
+    // Generate attendance shortage warnings (< 75%) only for affected students
+    const warnings = [];
+    entries.forEach(entry => {
+      const studentObj = students.find(s => s.id === entry.studentId);
+      if (!studentObj) return;
+      const subjectRecs = res.nextRecords.filter(
+        r => r.studentId === studentObj.id && r.subjectCode === subjectCode
+      );
+      const subjectStats = calcAttendanceStats(subjectRecs);
+      const overallRecs = res.nextRecords.filter(r => r.studentId === studentObj.id);
+      const overallStats = calcAttendanceStats(overallRecs);
+
+      if (subjectStats.isWarning) {
+        warnings.push(
+          createNotificationRecord({
+            dedupeKey: `shortage-${studentObj.id}-${subjectCode}-${date}-${subjectStats.percentage}`,
+            type: 'attendance_warning',
+            title: `Attendance Shortage Warning · ${subjectCode}`,
+            description: `Your attendance in ${subjectName} (${subjectCode}) is ${subjectStats.percentage}%, below the ${ATTENDANCE_THRESHOLD}% requirement.`,
+            targetRoles: ['Student'],
+            targetEmails: [studentObj.email],
+            targetBatch: studentObj.batch,
+            targetDepartment: studentObj.department
+          })
+        );
+      } else if (overallStats.isWarning) {
+        warnings.push(
+          createNotificationRecord({
+            dedupeKey: `shortage-overall-${studentObj.id}-${date}-${overallStats.percentage}`,
+            type: 'attendance_warning',
+            title: 'Overall Attendance Below 75%',
+            description: `Your overall attendance dropped to ${overallStats.percentage}%. Attend upcoming sessions to reach ${ATTENDANCE_THRESHOLD}%.`,
+            targetRoles: ['Student'],
+            targetEmails: [studentObj.email],
+            targetBatch: studentObj.batch,
+            targetDepartment: studentObj.department
+          })
+        );
+      }
+    });
+
+    if (warnings.length > 0) {
+      pushNotifications(warnings);
+    }
+
+    notify(
+      res.updatedExisting
+        ? `Updated attendance for ${subjectCode} (${batch}) on ${date}.`
+        : `Saved attendance for ${subjectCode} (${batch}) on ${date}.`
+    );
+    return { ok: true, warningsGenerated: warnings.length };
+  };
+
+  const saveAnnouncement = (draft) => {
+    const verified = validateStoredSession(user);
+    const res = validateAndSaveAnnouncement({
+      draft,
+      existingList: announcements,
+      actorUser: verified,
+      subjectsList: subjects,
+      eventsList: events
+    });
+    if (!res.ok) return res;
+
+    persistAnnouncements(res.nextList);
+
+    if (res.announcement.status === 'Published') {
+      const ann = res.announcement;
+      let targetRoles = ['Student', 'Faculty', 'Admin'];
+      if (ann.audience === 'Students') targetRoles = ['Student', 'Admin'];
+      else if (ann.audience === 'Faculty') targetRoles = ['Faculty', 'Admin'];
+      else if (ann.audience === 'Class') targetRoles = ['Student', 'Faculty', 'Admin'];
+
+      pushNotifications([
+        createNotificationRecord({
+          dedupeKey: `ann-${ann.id}-${res.isEditing ? 'edit' : 'pub'}-${Date.now()}`,
+          type: ann.category === 'Academic' ? 'academic' : 'announcement',
+          title: `${res.isEditing ? 'Updated' : 'New'} ${ann.category} Announcement`,
+          description: `${ann.title} — ${ann.authorName} (${ann.audience === 'Class' ? ann.targetBatch : ann.audience === 'Department' ? ann.targetDepartment : ann.audience}).`,
+          targetRoles,
+          targetBatch: ann.audience === 'Class' ? ann.targetBatch : '',
+          targetDepartment: ann.audience === 'Department' ? ann.targetDepartment : ''
+        })
+      ]);
+    }
+
+    notify(res.isEditing ? 'Announcement updated.' : 'Announcement published.');
+    return { ok: true, announcement: res.announcement };
+  };
+
+  const deleteAnnouncement = (id) => {
+    const verified = validateStoredSession(user);
+    if (!verified || (verified.role !== 'Admin' && verified.role !== 'Faculty')) {
+      notify('Permission denied: you cannot delete announcements.');
+      return false;
+    }
+    const target = announcements.find(a => a.id === id);
+    if (!target) return false;
+    if (verified.role === 'Faculty' && target.authorName !== verified.name) {
+      notify('Permission denied: faculty can only delete their own announcements.');
+      return false;
+    }
+    persistAnnouncements(announcements.filter(a => a.id !== id));
+    notify('Announcement deleted.');
+    return true;
+  };
+
+  const requestDeleteAnnouncement = (announcement) => {
+    setConfirmDialog({
+      title: 'Delete announcement?',
+      message: `Are you sure you want to delete "${announcement.title}"? This action cannot be undone.`,
+      confirmLabel: 'Delete announcement',
+      onConfirm: () => {
+        deleteAnnouncement(announcement.id);
+        setConfirmDialog(null);
+      }
+    });
+  };
+
+  const markAnnouncementRead = (id) => {
+    const verified = validateStoredSession(user);
+    if (!verified) return;
+    const emailLower = verified.email.toLowerCase();
+    const next = announcements.map(a => {
+      if (a.id !== id) return a;
+      const readBy = Array.isArray(a.readBy) ? a.readBy : [];
+      if (readBy.some(em => em.toLowerCase() === emailLower)) return a;
+      return { ...a, readBy: [...readBy, verified.email] };
+    });
+    persistAnnouncements(next);
+  };
+
+  const markNotificationRead = (id) => {
+    const verified = validateStoredSession(user);
+    if (!verified) return;
+    const emailLower = verified.email.toLowerCase();
+    const next = notifications.map(n => {
+      if (n.id !== id) return n;
+      const readBy = Array.isArray(n.readBy) ? n.readBy : [];
+      if (readBy.some(em => em.toLowerCase() === emailLower)) return n;
+      return { ...n, readBy: [...readBy, verified.email] };
+    });
+    persistNotifications(next);
+  };
+
+  const markAllNotificationsRead = () => {
+    const verified = validateStoredSession(user);
+    if (!verified) return;
+    const emailLower = verified.email.toLowerCase();
+    const next = notifications.map(n => {
+      if (!isNotificationRelevant(n, verified, students)) return n;
+      const readBy = Array.isArray(n.readBy) ? n.readBy : [];
+      if (readBy.some(em => em.toLowerCase() === emailLower)) return n;
+      return { ...n, readBy: [...readBy, verified.email] };
+    });
+    persistNotifications(next);
+    notify('All notifications marked as read.');
   };
 
   const openAddClassModal = () => {
@@ -640,19 +1413,88 @@ function App() {
   }
 
   const isAdmin = verifiedUser.role === 'Admin';
-  const nav = [
-    { section: 'WORKSPACE', items: [{ name: 'Overview', icon: LayoutDashboard }, { name: 'Timetable', icon: CalendarDays }, { name: 'Schedule builder', icon: WandSparkles }] },
-    { section: 'MANAGEMENT', items: [{ name: 'People', icon: Users }, { name: 'Subjects', icon: BookOpen }, { name: 'Classrooms', icon: DoorOpen }] },
-    { section: 'INSIGHTS', items: [{ name: 'Reports', icon: BarChart3 }] }
-  ];
+  const isFaculty = verifiedUser.role === 'Faculty';
+  const isStudent = verifiedUser.role === 'Student';
+
+  const userNotifications = notifications.filter(n => isNotificationRelevant(n, verifiedUser, students));
+  const unreadNotifCount = userNotifications.filter(
+    n => !(n.readBy || []).some(em => em.toLowerCase() === verifiedUser.email.toLowerCase())
+  ).length;
+
+  const userAnnouncements = announcements.filter(a =>
+    isAnnouncementVisibleToUser(a, verifiedUser, students, subjects, events)
+  );
+  const unreadAnnouncementCount = userAnnouncements.filter(
+    a => !(a.readBy || []).some(em => em.toLowerCase() === verifiedUser.email.toLowerCase())
+  ).length;
+
+  const nav = isAdmin
+    ? [
+        {
+          section: 'WORKSPACE',
+          items: [
+            { name: 'Overview', label: 'Dashboard', icon: LayoutDashboard },
+            { name: 'Timetable', label: 'Timetable', icon: CalendarDays },
+            { name: 'Schedule builder', label: 'Schedule builder', icon: WandSparkles }
+          ]
+        },
+        {
+          section: 'MANAGEMENT',
+          items: [
+            { name: 'People', label: 'People', icon: Users },
+            { name: 'Subjects', label: 'Subjects', icon: BookOpen },
+            { name: 'Classrooms', label: 'Classrooms', icon: DoorOpen },
+            { name: 'Attendance', label: 'Attendance', icon: ClipboardCheck },
+            { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount }
+          ]
+        },
+        {
+          section: 'INSIGHTS',
+          items: [
+            { name: 'Notifications', label: 'Notifications', icon: Bell, badge: unreadNotifCount },
+            { name: 'Reports', label: 'Reports', icon: BarChart3 }
+          ]
+        }
+      ]
+    : isFaculty
+      ? [
+          {
+            section: 'FACULTY PORTAL',
+            items: [
+              { name: 'Overview', label: 'Dashboard', icon: LayoutDashboard },
+              { name: 'Timetable', label: 'My Timetable', icon: CalendarDays },
+              { name: 'Attendance', label: 'Attendance', icon: ClipboardCheck },
+              { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
+              { name: 'Notifications', label: 'Notifications', icon: Bell, badge: unreadNotifCount }
+            ]
+          }
+        ]
+      : [
+          {
+            section: 'STUDENT PORTAL',
+            items: [
+              { name: 'Overview', label: 'Dashboard', icon: LayoutDashboard },
+              { name: 'Timetable', label: 'My Timetable', icon: CalendarDays },
+              { name: 'Attendance', label: 'My Attendance', icon: ClipboardCheck },
+              { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
+              { name: 'Notifications', label: 'Notifications', icon: Bell, badge: unreadNotifCount }
+            ]
+          }
+        ];
+
   const visibleNav = ROLE_ALLOWED_PAGES[verifiedUser.role] || ['Overview'];
   const safeActive = visibleNav.includes(active) ? active : 'Overview';
+  const activeLabel = nav.flatMap(g => g.items).find(i => i.name === safeActive)?.label || safeActive;
+
+  const currentStudentProfile = isStudent
+    ? students.find(s => s.email.toLowerCase() === verifiedUser.email.toLowerCase()) || students[0]
+    : null;
 
   const filteredEvents = events.filter(e =>
     verifiedUser.role === 'Faculty'
       ? e.faculty === verifiedUser.name
       : verifiedUser.role === 'Student'
-        ? e.batch === 'ECE-A'
+        ? e.batch === (currentStudentProfile?.batch || 'ECE-A')
         : true
   );
   const filteredSubjects = verifiedUser.role === 'Faculty'
@@ -687,8 +1529,9 @@ function App() {
                   onClick={() => selectSection(item.name)}
                 >
                   <item.icon size={18} />
-                  <span>{item.name}</span>
+                  <span>{item.label}</span>
                   {item.name === 'Schedule builder' && <span className="new-pill">NEW</span>}
+                  {item.badge > 0 && <span className="nav-count-pill">{item.badge}</span>}
                 </button>
               ))}
             </div>
@@ -717,7 +1560,7 @@ function App() {
         <header className="topbar">
           <div className="top-left">
             <button className="mobile-menu" onClick={() => setMobileOpen(true)}><Menu /></button>
-            <div className="breadcrumb">{verifiedUser.role} Workspace <span>/</span> <b>{safeActive}</b></div>
+            <div className="breadcrumb">{verifiedUser.role} Workspace <span>/</span> <b>{activeLabel}</b></div>
           </div>
           <div className="top-actions">
             <div className="searchbox">
@@ -727,9 +1570,78 @@ function App() {
             <button className="icon-btn" onClick={() => setDark(!dark)} title="Toggle theme">
               {dark ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <button className="icon-btn notification" onClick={() => notify('You are all caught up!')}>
-              <Bell size={18} /><i />
-            </button>
+            <div className="notif-menu-wrap" ref={notifMenuRef}>
+              <button
+                type="button"
+                className="icon-btn notification"
+                onClick={() => setNotifMenuOpen(o => !o)}
+                aria-label="Notifications"
+                aria-expanded={notifMenuOpen}
+                title="Notifications"
+              >
+                <Bell size={18} />
+                {unreadNotifCount > 0 && <span className="notif-count-badge">{unreadNotifCount > 9 ? '9+' : unreadNotifCount}</span>}
+              </button>
+              {notifMenuOpen && (
+                <div className="notif-dropdown" role="dialog" aria-label="Notifications panel">
+                  <div className="notif-dropdown-head">
+                    <div>
+                      <b>Notifications</b>
+                      <small>{unreadNotifCount} unread</small>
+                    </div>
+                    {unreadNotifCount > 0 && (
+                      <button type="button" className="text-btn" onClick={markAllNotificationsRead}>
+                        <CheckCheck size={13} /> Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="notif-dropdown-list">
+                    {userNotifications.length === 0 ? (
+                      <div className="notif-empty">No notifications yet.</div>
+                    ) : (
+                      userNotifications.slice(0, 6).map(n => {
+                        const isRead = (n.readBy || []).some(em => em.toLowerCase() === verifiedUser.email.toLowerCase());
+                        const dt = formatDateTimeLabel(n.timestamp);
+                        return (
+                          <div className={`notif-item ${isRead ? 'read' : 'unread'}`} key={n.id}>
+                            <div className={`notif-type-icon type-${n.type}`}>
+                              <NotificationTypeIcon type={n.type} size={15} />
+                            </div>
+                            <div className="notif-item-body">
+                              <b>{n.title}</b>
+                              <p>{n.description}</p>
+                              <small>{dt.date}{dt.time ? ` · ${dt.time}` : ''}</small>
+                            </div>
+                            {!isRead && (
+                              <button
+                                type="button"
+                                className="notif-mark-btn"
+                                onClick={() => markNotificationRead(n.id)}
+                                title="Mark as read"
+                              >
+                                <Check size={12} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                  <div className="notif-dropdown-foot">
+                    <button
+                      type="button"
+                      className="outline-btn full-btn"
+                      onClick={() => {
+                        setNotifMenuOpen(false);
+                        selectSection('Notifications');
+                      }}
+                    >
+                      <History size={13} /> View notification history
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="profile-menu-wrap" ref={profileMenuRef}>
               <button
                 type="button"
@@ -811,6 +1723,53 @@ function App() {
             <Subjects subjects={filteredSubjects} query={query} onAdd={openAddModal} isAdmin={isAdmin} user={verifiedUser} />
           )}
           {safeActive === 'Classrooms' && isAdmin && <Classrooms />}
+          {safeActive === 'Attendance' && isFaculty && (
+            <FacultyAttendanceView
+              user={verifiedUser}
+              subjects={subjects}
+              events={events}
+              students={students}
+              records={attendanceRecords}
+              onSaveAttendance={saveAttendanceBatch}
+            />
+          )}
+          {safeActive === 'Attendance' && isStudent && (
+            <StudentAttendanceView
+              user={verifiedUser}
+              student={currentStudentProfile}
+              records={attendanceRecords}
+              subjects={subjects}
+            />
+          )}
+          {safeActive === 'Attendance' && isAdmin && (
+            <AdminAttendanceView
+              students={students}
+              subjects={subjects}
+              records={attendanceRecords}
+              query={query}
+            />
+          )}
+          {safeActive === 'Announcements' && (
+            <AnnouncementsView
+              user={verifiedUser}
+              announcements={userAnnouncements}
+              subjects={subjects}
+              events={events}
+              students={students}
+              query={query}
+              onSave={saveAnnouncement}
+              onDelete={requestDeleteAnnouncement}
+              onMarkRead={markAnnouncementRead}
+            />
+          )}
+          {safeActive === 'Notifications' && (
+            <NotificationsView
+              user={verifiedUser}
+              notifications={userNotifications}
+              onMarkRead={markNotificationRead}
+              onMarkAllRead={markAllNotificationsRead}
+            />
+          )}
           {safeActive === 'Reports' && isAdmin && <Reports events={events} conflicts={conflicts} />}
         </div>
       </main>
@@ -829,6 +1788,15 @@ function App() {
           onClose={() => setClassModal(null)}
           onSave={saveClassEvent}
           onDelete={deleteClassEvent}
+        />
+      )}
+      {confirmDialog && (
+        <ConfirmModal
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          confirmLabel={confirmDialog.confirmLabel}
+          onCancel={() => setConfirmDialog(null)}
+          onConfirm={confirmDialog.onConfirm}
         />
       )}
       {toast && <div className="toast"><CheckCircle2 size={17} />{toast}</div>}
@@ -2016,6 +2984,1215 @@ function AddModal({ type, onClose, onPerson, onSubject }) {
 
 function Field({ label, children }) {
   return <label className="field"><span>{label}</span>{children}</label>;
+}
+
+function NotificationTypeIcon({ type, size = 16 }) {
+  if (type === 'announcement') return <Megaphone size={size} />;
+  if (type === 'timetable') return <CalendarDays size={size} />;
+  if (type === 'classroom') return <DoorOpen size={size} />;
+  if (type === 'attendance_warning') return <AlertTriangle size={size} />;
+  return <Sparkles size={size} />;
+}
+
+function ConfirmModal({ title, message, confirmLabel = 'Confirm', onCancel, onConfirm }) {
+  return (
+    <div className="modal-backdrop" onClick={onCancel}>
+      <div className="modal confirm-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">CONFIRM ACTION</span>
+            <h2>{title}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onCancel} aria-label="Close"><X /></button>
+        </div>
+        <p className="confirm-message">{message}</p>
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onCancel}>Cancel</button>
+          <button type="button" className="primary-btn danger-btn" onClick={onConfirm}>
+            <Trash2 size={14} /> {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AttendanceMeter({ stats, compact = false }) {
+  return (
+    <div className={`attendance-meter ${compact ? 'compact' : ''}`}>
+      <div className="attendance-meter-head">
+        <span className={`att-pill tone-${stats.tone}`}>
+          {stats.hasRecords ? `${stats.percentage}%` : 'No data'}
+        </span>
+        {stats.isWarning && (
+          <span className="att-warn-chip">
+            <AlertTriangle size={11} /> Below {ATTENDANCE_THRESHOLD}%
+          </span>
+        )}
+      </div>
+      <div className={`att-progress tone-${stats.tone}`}>
+        <i style={{ width: `${stats.hasRecords ? stats.percentage : 0}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function FacultyAttendanceView({ user, subjects, events, students, records, onSaveAttendance }) {
+  const assignedSubjects = getFacultyAssignedSubjects(user.name, subjects, events);
+  const [tab, setTab] = useState('Mark');
+  const [selectedSubjectCode, setSelectedSubjectCode] = useState(() => assignedSubjects[0]?.code || '');
+  const currentSubject = assignedSubjects.find(s => s.code === selectedSubjectCode) || assignedSubjects[0] || null;
+  const availableBatches = currentSubject?.batches || ['ECE-A'];
+  const [selectedBatch, setSelectedBatch] = useState(() => availableBatches[0] || 'ECE-A');
+  const [selectedDate, setSelectedDate] = useState(getTodayIsoDate);
+  const [statusMap, setStatusMap] = useState({});
+  const [formError, setFormError] = useState('');
+  const [saveMessage, setSaveMessage] = useState('');
+  const [historySubjectFilter, setHistorySubjectFilter] = useState('All');
+  const [historyDateFilter, setHistoryDateFilter] = useState('');
+
+  useEffect(() => {
+    if (currentSubject && !currentSubject.batches.includes(selectedBatch)) {
+      setSelectedBatch(currentSubject.batches[0] || 'ECE-A');
+    }
+  }, [selectedSubjectCode]);
+
+  const classStudents = students.filter(s => s.batch === selectedBatch);
+
+  // Preload saved records when switching subject / batch / date so edits update existing records cleanly
+  useEffect(() => {
+    if (!currentSubject) return;
+    const nextMap = {};
+    classStudents.forEach(stu => {
+      const existing = records.find(
+        r => r.studentId === stu.id &&
+          r.subjectCode === currentSubject.code &&
+          r.batch === selectedBatch &&
+          r.date === selectedDate
+      );
+      nextMap[stu.id] = existing ? existing.status : 'Present';
+    });
+    setStatusMap(nextMap);
+    setFormError('');
+    setSaveMessage('');
+  }, [selectedSubjectCode, selectedBatch, selectedDate, records]);
+
+  if (assignedSubjects.length === 0) {
+    return (
+      <>
+        <PageHeading eyebrow="FACULTY ATTENDANCE" title="Attendance" description="Mark and manage attendance for your assigned classes." />
+        <div className="panel empty-state-panel">
+          <ClipboardCheck size={28} />
+          <b>No assigned subjects found</b>
+          <p>Once subjects or timetable lectures are assigned to you, they will appear here for attendance tracking.</p>
+        </div>
+      </>
+    );
+  }
+
+  const hasSavedForSelection = classStudents.some(stu =>
+    records.some(
+      r => r.studentId === stu.id &&
+        r.subjectCode === currentSubject?.code &&
+        r.batch === selectedBatch &&
+        r.date === selectedDate
+    )
+  );
+
+  const facultyRecords = records.filter(r =>
+    assignedSubjects.some(s => s.code === r.subjectCode && s.batches.includes(r.batch))
+  );
+  const overallFacultyStats = calcAttendanceStats(facultyRecords);
+
+  // Group history by (date, subjectCode, batch)
+  const historyGroupsMap = new Map();
+  facultyRecords.forEach(r => {
+    const key = `${r.date}__${r.subjectCode}__${r.batch}`;
+    if (!historyGroupsMap.has(key)) {
+      historyGroupsMap.set(key, {
+        key,
+        date: r.date,
+        subjectCode: r.subjectCode,
+        subjectName: r.subjectName,
+        batch: r.batch,
+        updatedAt: r.updatedAt,
+        items: []
+      });
+    }
+    historyGroupsMap.get(key).items.push(r);
+  });
+
+  const historyGroups = Array.from(historyGroupsMap.values())
+    .filter(g => (historySubjectFilter === 'All' || g.subjectCode === historySubjectFilter))
+    .filter(g => (!historyDateFilter || g.date === historyDateFilter))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const markAllPresent = () => {
+    const next = {};
+    classStudents.forEach(stu => { next[stu.id] = 'Present'; });
+    setStatusMap(next);
+    setSaveMessage('');
+    setFormError('');
+  };
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    if (!currentSubject) return;
+    const entries = classStudents.map(stu => ({
+      studentId: stu.id,
+      studentName: stu.name,
+      usn: stu.usn,
+      department: stu.department,
+      faculty: user.name,
+      status: statusMap[stu.id] || 'Present'
+    }));
+    const res = onSaveAttendance({
+      subjectCode: currentSubject.code,
+      subjectName: currentSubject.name,
+      batch: selectedBatch,
+      date: selectedDate,
+      entries
+    });
+    if (!res.ok) {
+      setFormError(res.error || 'Could not save attendance.');
+      setSaveMessage('');
+    } else {
+      setFormError('');
+      setSaveMessage(
+        res.warningsGenerated > 0
+          ? `Saved! ${res.warningsGenerated} attendance shortage warning notification(s) sent.`
+          : 'Attendance saved to localStorage successfully.'
+      );
+    }
+  };
+
+  const loadHistoryForEdit = (group) => {
+    setSelectedSubjectCode(group.subjectCode);
+    setSelectedBatch(group.batch);
+    setSelectedDate(group.date);
+    setTab('Mark');
+  };
+
+  const presentDraftCount = classStudents.filter(s => (statusMap[s.id] || 'Present') === 'Present').length;
+  const absentDraftCount = classStudents.filter(s => statusMap[s.id] === 'Absent').length;
+  const onDutyDraftCount = classStudents.filter(s => statusMap[s.id] === 'On Duty').length;
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="FACULTY ATTENDANCE"
+        title="Attendance"
+        description={`Mark, edit, and review attendance for your assigned subjects (${user.name}).`}
+        action={
+          <div className="tabs">
+            <button type="button" className={tab === 'Mark' ? 'active' : ''} onClick={() => setTab('Mark')}>Mark Attendance</button>
+            <button type="button" className={tab === 'History' ? 'active' : ''} onClick={() => setTab('History')}>History</button>
+            <button type="button" className={tab === 'Stats' ? 'active' : ''} onClick={() => setTab('Stats')}>Statistics</button>
+          </div>
+        }
+      />
+
+      <div className="stat-grid">
+        <Stat icon={ClipboardCheck} label="Sessions marked" value={historyGroupsMap.size} trend="Assigned classes" tone="purple" />
+        <Stat icon={Users} label="Students in class" value={classStudents.length} trend={`Section ${selectedBatch}`} tone="blue" />
+        <Stat icon={TrendingUp} label="Average attendance" value={`${overallFacultyStats.percentage}%`} trend={`${overallFacultyStats.present}/${overallFacultyStats.total} Present`} tone="green" />
+        <Stat icon={AlertTriangle} label="On Duty logged" value={overallFacultyStats.onDuty} trend="Tracked separately" tone="orange" />
+      </div>
+
+      {tab === 'Mark' && (
+        <form className="panel" onSubmit={handleSave}>
+          <div className="panel-head">
+            <div>
+              <h3>{hasSavedForSelection ? 'Edit saved attendance' : 'Mark class attendance'}</h3>
+              <p>{hasSavedForSelection ? 'Existing records loaded for this date. Saving updates them without duplicates.' : 'Select subject, section, and date to mark student attendance.'}</p>
+            </div>
+            {hasSavedForSelection && <span className="soft-badge good"><CheckCircle2 size={13} /> Previously Saved</span>}
+          </div>
+
+          <div className="att-controls-grid">
+            <Field label="Assigned subject">
+              <select value={currentSubject?.code || ''} onChange={e => setSelectedSubjectCode(e.target.value)}>
+                {assignedSubjects.map(s => (
+                  <option key={s.code} value={s.code}>{s.code} · {s.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Class / section">
+              <select value={selectedBatch} onChange={e => setSelectedBatch(e.target.value)}>
+                {availableBatches.map(b => <option key={b} value={b}>{b}</option>)}
+              </select>
+            </Field>
+            <Field label="Attendance date">
+              <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} required />
+            </Field>
+          </div>
+
+          <div className="att-toolbar">
+            <div className="att-summary-chips">
+              <span className="att-chip present">Present: <b>{presentDraftCount}</b></span>
+              <span className="att-chip absent">Absent: <b>{absentDraftCount}</b></span>
+              <span className="att-chip onduty">On Duty: <b>{onDutyDraftCount}</b></span>
+            </div>
+            <button type="button" className="outline-btn" onClick={markAllPresent}>
+              <CheckCheck size={15} /> Mark All Present
+            </button>
+          </div>
+
+          {formError && <div className="error" role="alert"><AlertTriangle size={14} /><span>{formError}</span></div>}
+          {saveMessage && <div className="success-banner" role="status"><CheckCircle2 size={15} /><span>{saveMessage}</span></div>}
+
+          <div className="table-panel att-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>STUDENT</th>
+                  <th>USN</th>
+                  <th>SECTION</th>
+                  <th>ATTENDANCE STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {classStudents.length === 0 ? (
+                  <tr><td colSpan={4} className="empty-cell">No students enrolled in {selectedBatch}.</td></tr>
+                ) : (
+                  classStudents.map(stu => {
+                    const current = statusMap[stu.id] || 'Present';
+                    return (
+                      <tr key={stu.id}>
+                        <td>
+                          <div className="person-cell">
+                            <div className="mini-avatar">{stu.name.split(' ').map(x => x[0]).slice(0, 2).join('')}</div>
+                            <div>
+                              <b>{stu.name}</b>
+                              <small className="table-sub">{stu.email}</small>
+                            </div>
+                          </div>
+                        </td>
+                        <td><code>{stu.usn}</code></td>
+                        <td>{stu.batch}</td>
+                        <td>
+                          <div className="status-toggle-group" role="group" aria-label={`Status for ${stu.name}`}>
+                            {ATTENDANCE_STATUSES.map(st => (
+                              <button
+                                key={st}
+                                type="button"
+                                className={`status-pill-btn ${current === st ? `active status-${st.toLowerCase().replace(/\s+/g, '-')}` : ''}`}
+                                onClick={() => setStatusMap(m => ({ ...m, [stu.id]: st }))}
+                              >
+                                {st}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="att-save-foot">
+            <small>Note: On Duty is stored separately from Present and does not inflate Present percentage automatically.</small>
+            <button type="submit" className="primary-btn">
+              <Save size={15} /> {hasSavedForSelection ? 'Update Attendance' : 'Save Attendance'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {tab === 'History' && (
+        <div className="panel">
+          <div className="panel-head">
+            <div><h3>Attendance history</h3><p>Filter past attendance logs by subject or date and edit any session.</p></div>
+            <div className="toolbar-right">
+              <select value={historySubjectFilter} onChange={e => setHistorySubjectFilter(e.target.value)}>
+                <option value="All">All subjects</option>
+                {assignedSubjects.map(s => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}
+              </select>
+              <input
+                type="date"
+                className="date-filter-input"
+                value={historyDateFilter}
+                onChange={e => setHistoryDateFilter(e.target.value)}
+                aria-label="Filter by date"
+              />
+              {historyDateFilter && (
+                <button type="button" className="outline-btn" onClick={() => setHistoryDateFilter('')}>Clear</button>
+              )}
+            </div>
+          </div>
+          {historyGroups.length === 0 ? (
+            <div className="empty-state-inline">No attendance records match your current filters.</div>
+          ) : (
+            <div className="table-panel">
+              <table>
+                <thead>
+                  <tr><th>DATE</th><th>SUBJECT</th><th>SECTION</th><th>PRESENT</th><th>ABSENT</th><th>ON DUTY</th><th>ATTENDANCE</th><th>ACTION</th></tr>
+                </thead>
+                <tbody>
+                  {historyGroups.map(g => {
+                    const stats = calcAttendanceStats(g.items);
+                    return (
+                      <tr key={g.key}>
+                        <td><b>{g.date}</b></td>
+                        <td><b>{g.subjectName}</b><small className="table-sub">{g.subjectCode}</small></td>
+                        <td>{g.batch}</td>
+                        <td><span className="att-chip present">{stats.present}</span></td>
+                        <td><span className="att-chip absent">{stats.absent}</span></td>
+                        <td><span className="att-chip onduty">{stats.onDuty}</span></td>
+                        <td><AttendanceMeter stats={stats} compact /></td>
+                        <td>
+                          <button type="button" className="outline-btn tiny-action-btn" onClick={() => loadHistoryForEdit(g)}>
+                            <Pencil size={13} /> Edit
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'Stats' && (
+        <div className="content-grid">
+          <div className="panel">
+            <div className="panel-head"><div><h3>Subject-wise attendance</h3><p>Across all marked lectures</p></div></div>
+            {assignedSubjects.map(sub => {
+              const subRecs = facultyRecords.filter(r => r.subjectCode === sub.code);
+              const stats = calcAttendanceStats(subRecs);
+              return (
+                <div className="att-breakdown-row" key={sub.code}>
+                  <div className="att-breakdown-meta">
+                    <b>{sub.name} ({sub.code})</b>
+                    <small>{stats.present} Present · {stats.absent} Absent · {stats.onDuty} On Duty ({stats.total} records)</small>
+                  </div>
+                  <AttendanceMeter stats={stats} />
+                </div>
+              );
+            })}
+          </div>
+          <div className="panel">
+            <div className="panel-head"><div><h3>Student attendance in {selectedBatch}</h3><p>Combined across your assigned subjects</p></div></div>
+            {classStudents.map(stu => {
+              const stuRecs = facultyRecords.filter(r => r.studentId === stu.id);
+              const stats = calcAttendanceStats(stuRecs);
+              return (
+                <div className="att-breakdown-row" key={stu.id}>
+                  <div className="att-breakdown-meta">
+                    <b>{stu.name} · <code>{stu.usn}</code></b>
+                    <small>{stats.present}/{stats.total} Present · {stats.onDuty} On Duty</small>
+                  </div>
+                  <AttendanceMeter stats={stats} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function StudentAttendanceView({ user, student, records, subjects }) {
+  const [subjectFilter, setSubjectFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+
+  const studentRecords = records
+    .filter(r => r.studentId === student?.id || r.usn === student?.usn)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const overall = calcAttendanceStats(studentRecords);
+
+  const subjectMap = new Map();
+  subjects
+    .filter(s => !s.batches || s.batches.includes(student?.batch || 'ECE-A'))
+    .forEach(s => subjectMap.set(s.code, { code: s.code, name: s.name, faculty: s.faculty, items: [] }));
+
+  studentRecords.forEach(r => {
+    if (!subjectMap.has(r.subjectCode)) {
+      subjectMap.set(r.subjectCode, { code: r.subjectCode, name: r.subjectName, faculty: r.faculty, items: [] });
+    }
+    subjectMap.get(r.subjectCode).items.push(r);
+  });
+
+  const subjectSummaries = Array.from(subjectMap.values());
+  const lowSubjects = subjectSummaries.filter(s => calcAttendanceStats(s.items).isWarning);
+
+  const filteredHistory = studentRecords
+    .filter(r => subjectFilter === 'All' || r.subjectCode === subjectFilter)
+    .filter(r => statusFilter === 'All' || r.status === statusFilter);
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="STUDENT ATTENDANCE"
+        title="My Attendance"
+        description={`${user.name} (${student?.usn || '1ST24EC001'}) · Section ${student?.batch || 'ECE-A'} · Threshold: ${ATTENDANCE_THRESHOLD}%`}
+      />
+
+      {(overall.isWarning || lowSubjects.length > 0) && (
+        <div className="timetable-conflict-banner" role="alert">
+          <AlertTriangle size={18} />
+          <div>
+            <b>Attendance Shortage Warning (Below {ATTENDANCE_THRESHOLD}%)</b>
+            <span>
+              {overall.isWarning
+                ? `Your overall attendance is ${overall.percentage}%. `
+                : ''}
+              {lowSubjects.length > 0
+                ? `Subjects below ${ATTENDANCE_THRESHOLD}%: ${lowSubjects.map(s => `${s.name} (${calcAttendanceStats(s.items).percentage}%)`).join(', ')}.`
+                : 'Attend upcoming classes to maintain eligibility.'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="stat-grid">
+        <Stat icon={TrendingUp} label="Overall percentage" value={`${overall.percentage}%`} trend={overall.isWarning ? 'Below 75% warning' : 'Meeting threshold'} tone={overall.tone === 'green' ? 'green' : 'orange'} />
+        <Stat icon={CalendarDays} label="Total classes conducted" value={overall.total} trend="Recorded lectures" tone="purple" />
+        <Stat icon={CheckCircle2} label="Classes attended" value={overall.present} trend="Status: Present" tone="blue" />
+        <Stat icon={AlertCircle} label="Classes missed" value={overall.absent} trend={`${overall.onDuty} On Duty (separate)`} tone="orange" />
+      </div>
+
+      <div className="panel overall-att-panel">
+        <div className="panel-head">
+          <div>
+            <h3>Overall attendance summary</h3>
+            <p>Formula: (Classes Attended / Total Classes Conducted) × 100 · On Duty is tracked separately.</p>
+          </div>
+          <span className={`att-pill tone-${overall.tone}`}>{overall.percentage}%</span>
+        </div>
+        <AttendanceMeter stats={overall} />
+        <div className="att-legend">
+          <span><i className="dot green" /> 75% and above (Good)</span>
+          <span><i className="dot yellow" /> 65% – 74% (Warning)</span>
+          <span><i className="dot red" /> Below 65% (Critical)</span>
+          <span className="onduty-note">On Duty sessions: <b>{overall.onDuty}</b></span>
+        </div>
+      </div>
+
+      <div className="panel att-subjects-panel">
+        <div className="panel-head">
+          <div><h3>Subject-wise attendance</h3><p>Progress across your enrolled courses</p></div>
+        </div>
+        <div className="subject-att-grid">
+          {subjectSummaries.map(sub => {
+            const st = calcAttendanceStats(sub.items);
+            return (
+              <div className={`subject-att-card tone-border-${st.tone}`} key={sub.code}>
+                <div className="subject-att-top">
+                  <div>
+                    <span className="soft-badge">{sub.code}</span>
+                    <h4>{sub.name}</h4>
+                    <small>{sub.faculty}</small>
+                  </div>
+                  <span className={`att-pill tone-${st.tone}`}>{st.hasRecords ? `${st.percentage}%` : '—'}</span>
+                </div>
+                <AttendanceMeter stats={st} />
+                <div className="subject-att-counts">
+                  <span>Conducted: <b>{st.total}</b></span>
+                  <span>Present: <b>{st.present}</b></span>
+                  <span>Missed: <b>{st.absent}</b></span>
+                  <span>On Duty: <b>{st.onDuty}</b></span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <div><h3>Lecture-by-lecture attendance history</h3><p>Status for each recorded session</p></div>
+          <div className="toolbar-right">
+            <select value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)}>
+              <option value="All">All subjects</option>
+              {subjectSummaries.map(s => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}
+            </select>
+            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+              <option value="All">All statuses</option>
+              {ATTENDANCE_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
+            </select>
+          </div>
+        </div>
+        {filteredHistory.length === 0 ? (
+          <div className="empty-state-inline">No lecture attendance entries found for the selected filter.</div>
+        ) : (
+          <div className="table-panel">
+            <table>
+              <thead><tr><th>DATE</th><th>SUBJECT</th><th>FACULTY</th><th>SECTION</th><th>STATUS</th></tr></thead>
+              <tbody>
+                {filteredHistory.map(r => (
+                  <tr key={r.id}>
+                    <td><b>{r.date}</b></td>
+                    <td><b>{r.subjectName}</b><small className="table-sub">{r.subjectCode}</small></td>
+                    <td>{r.faculty}</td>
+                    <td>{r.batch}</td>
+                    <td>
+                      <span className={`att-chip ${r.status.toLowerCase().replace(/\s+/g, '')}`}>
+                        {r.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function AdminAttendanceView({ students, subjects, records, query }) {
+  const [viewTab, setViewTab] = useState('Overview');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState(null);
+
+  const overall = calcAttendanceStats(records);
+  const departments = Array.from(new Set(students.map(s => s.department)));
+  const batches = Array.from(new Set(students.map(s => s.batch)));
+
+  const effectiveSearch = (studentSearch || query || '').trim().toLowerCase();
+  const matchedStudents = students.filter(s =>
+    `${s.name} ${s.usn} ${s.department} ${s.batch}`.toLowerCase().includes(effectiveSearch)
+  );
+  const selectedStudent = students.find(s => s.id === selectedStudentId) || null;
+  const selectedStudentRecords = selectedStudent
+    ? records.filter(r => r.studentId === selectedStudent.id).sort((a, b) => b.date.localeCompare(a.date))
+    : [];
+
+  // Group recent faculty attendance updates
+  const updateSessionsMap = new Map();
+  records.forEach(r => {
+    const key = `${r.date}__${r.subjectCode}__${r.batch}`;
+    if (!updateSessionsMap.has(key)) {
+      updateSessionsMap.set(key, {
+        key,
+        date: r.date,
+        subjectCode: r.subjectCode,
+        subjectName: r.subjectName,
+        batch: r.batch,
+        updatedBy: r.updatedBy || r.faculty,
+        updatedAt: r.updatedAt,
+        items: []
+      });
+    }
+    updateSessionsMap.get(key).items.push(r);
+  });
+  const recentUpdates = Array.from(updateSessionsMap.values()).sort((a, b) =>
+    String(b.updatedAt || b.date).localeCompare(String(a.updatedAt || a.date))
+  );
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="INSTITUTION ATTENDANCE"
+        title="Attendance Management"
+        description="Monitor overall, department, class, subject, and individual student attendance reports."
+        action={
+          <div className="tabs">
+            {['Overview', 'Students', 'Updates'].map(t => (
+              <button key={t} type="button" className={viewTab === t ? 'active' : ''} onClick={() => setViewTab(t)}>{t}</button>
+            ))}
+          </div>
+        }
+      />
+
+      <div className="stat-grid">
+        <Stat icon={TrendingUp} label="Overall attendance" value={`${overall.percentage}%`} trend={`${overall.present}/${overall.total} Present`} tone={overall.tone === 'green' ? 'green' : 'orange'} />
+        <Stat icon={Users} label="Students tracked" value={students.length} trend={`${batches.length} active sections`} tone="blue" />
+        <Stat icon={AlertTriangle} label="Students below 75%" value={students.filter(s => calcAttendanceStats(records.filter(r => r.studentId === s.id)).isWarning).length} trend="Needs attention" tone="orange" />
+        <Stat icon={ClipboardCheck} label="Faculty updates" value={recentUpdates.length} trend={`${overall.onDuty} On Duty entries`} tone="purple" />
+      </div>
+
+      {viewTab === 'Overview' && (
+        <>
+          <div className="content-grid">
+            <div className="panel">
+              <div className="panel-head"><div><h3>Department-wise attendance</h3><p>Attendance rate across academic departments</p></div></div>
+              {departments.map(dept => {
+                const deptRecs = records.filter(r => r.department === dept);
+                const st = calcAttendanceStats(deptRecs);
+                return (
+                  <div className="att-breakdown-row" key={dept}>
+                    <div className="att-breakdown-meta">
+                      <b>{dept}</b>
+                      <small>{st.present} Present · {st.absent} Absent · {st.onDuty} On Duty</small>
+                    </div>
+                    <AttendanceMeter stats={st} />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="panel">
+              <div className="panel-head"><div><h3>Class-wise attendance</h3><p>Breakdown by batch / section</p></div></div>
+              {batches.map(batch => {
+                const batchRecs = records.filter(r => r.batch === batch);
+                const st = calcAttendanceStats(batchRecs);
+                return (
+                  <div className="att-breakdown-row" key={batch}>
+                    <div className="att-breakdown-meta">
+                      <b>Section {batch}</b>
+                      <small>{students.filter(s => s.batch === batch).length} students · {st.total} records</small>
+                    </div>
+                    <AttendanceMeter stats={st} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="panel">
+            <div className="panel-head"><div><h3>Subject-wise attendance</h3><p>Attendance distribution across curriculum subjects</p></div></div>
+            <div className="bar-chart att-bar-chart">
+              {subjects.map(sub => {
+                const st = calcAttendanceStats(records.filter(r => r.subjectCode === sub.code));
+                return (
+                  <div className="bar-col" key={sub.code}>
+                    <b>{st.hasRecords ? `${st.percentage}%` : '0%'}</b>
+                    <div className="bar-track">
+                      <i className={`tone-fill-${st.tone}`} style={{ height: `${Math.max(8, st.percentage)}%` }} />
+                    </div>
+                    <small>{sub.code}</small>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
+
+      {viewTab === 'Students' && (
+        <div className="panel">
+          <div className="panel-head">
+            <div><h3>Student attendance reports</h3><p>Search for a student and click to inspect their individual report</p></div>
+            <div className="searchbox inline-search">
+              <Search size={15} />
+              <input
+                value={studentSearch}
+                onChange={e => setStudentSearch(e.target.value)}
+                placeholder="Search by name, USN, batch..."
+              />
+            </div>
+          </div>
+          <div className="table-panel">
+            <table>
+              <thead><tr><th>STUDENT</th><th>USN</th><th>DEPARTMENT / BATCH</th><th>ATTENDED</th><th>ON DUTY</th><th>PERCENTAGE</th><th></th></tr></thead>
+              <tbody>
+                {matchedStudents.length === 0 ? (
+                  <tr><td colSpan={7} className="empty-cell">No matching students found.</td></tr>
+                ) : (
+                  matchedStudents.map(stu => {
+                    const st = calcAttendanceStats(records.filter(r => r.studentId === stu.id));
+                    return (
+                      <tr key={stu.id}>
+                        <td><b>{stu.name}</b><small className="table-sub">{stu.email}</small></td>
+                        <td><code>{stu.usn}</code></td>
+                        <td>{stu.department}<small className="table-sub">{stu.batch}</small></td>
+                        <td>{st.present} / {st.total}</td>
+                        <td>{st.onDuty}</td>
+                        <td><AttendanceMeter stats={st} compact /></td>
+                        <td>
+                          <button type="button" className="outline-btn tiny-action-btn" onClick={() => setSelectedStudentId(stu.id)}>
+                            View report
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {viewTab === 'Updates' && (
+        <div className="panel">
+          <div className="panel-head"><div><h3>Faculty attendance update monitor</h3><p>Recent attendance submissions and edits made by faculty</p></div></div>
+          {recentUpdates.length === 0 ? (
+            <div className="empty-state-inline">No faculty attendance updates recorded yet.</div>
+          ) : (
+            <div className="table-panel">
+              <table>
+                <thead><tr><th>DATE</th><th>SUBJECT</th><th>SECTION</th><th>UPDATED BY</th><th>SUMMARY</th><th>TIMESTAMP</th></tr></thead>
+                <tbody>
+                  {recentUpdates.map(u => {
+                    const st = calcAttendanceStats(u.items);
+                    const dt = formatDateTimeLabel(u.updatedAt);
+                    return (
+                      <tr key={u.key}>
+                        <td><b>{u.date}</b></td>
+                        <td><b>{u.subjectName}</b><small className="table-sub">{u.subjectCode}</small></td>
+                        <td>{u.batch}</td>
+                        <td>{u.updatedBy}</td>
+                        <td>{st.present} Present · {st.absent} Absent · {st.onDuty} On Duty</td>
+                        <td>{dt.date}{dt.time ? ` · ${dt.time}` : ''}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {selectedStudent && (
+        <div className="modal-backdrop" onClick={() => setSelectedStudentId(null)}>
+          <div className="modal class-modal" onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <span className="eyebrow">INDIVIDUAL ATTENDANCE REPORT</span>
+                <h2>{selectedStudent.name} ({selectedStudent.usn})</h2>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setSelectedStudentId(null)}><X /></button>
+            </div>
+            <p className="muted-sub">{selectedStudent.department} · Section {selectedStudent.batch}</p>
+            <AttendanceMeter stats={calcAttendanceStats(selectedStudentRecords)} />
+            <div className="table-panel individual-att-table">
+              <table>
+                <thead><tr><th>DATE</th><th>SUBJECT</th><th>FACULTY</th><th>STATUS</th></tr></thead>
+                <tbody>
+                  {selectedStudentRecords.length === 0 ? (
+                    <tr><td colSpan={4} className="empty-cell">No records found for this student.</td></tr>
+                  ) : (
+                    selectedStudentRecords.map(r => (
+                      <tr key={r.id}>
+                        <td>{r.date}</td>
+                        <td><b>{r.subjectName}</b> <small>({r.subjectCode})</small></td>
+                        <td>{r.faculty}</td>
+                        <td><span className={`att-chip ${r.status.toLowerCase().replace(/\s+/g, '')}`}>{r.status}</span></td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="primary-btn" onClick={() => setSelectedStudentId(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function AnnouncementsView({ user, announcements, subjects, events, students, query, onSave, onDelete, onMarkRead }) {
+  const isAdmin = user.role === 'Admin';
+  const isFaculty = user.role === 'Faculty';
+  const isStudent = user.role === 'Student';
+  const canAuthor = isAdmin || isFaculty;
+
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [localSearch, setLocalSearch] = useState('');
+  const [modalDraft, setModalDraft] = useState(null);
+  const [detailItem, setDetailItem] = useState(null);
+
+  const facultyBatches = isFaculty ? getFacultyAssignedBatches(user.name, subjects, events) : [];
+  const allDepartments = Array.from(new Set(students.map(s => s.department)));
+  const allBatches = Array.from(new Set(students.map(s => s.batch)));
+
+  const effectiveSearch = (localSearch || query || '').trim().toLowerCase();
+  const shown = announcements
+    .filter(a => categoryFilter === 'All' || a.category === categoryFilter)
+    .filter(a => `${a.title} ${a.description} ${a.authorName} ${a.category}`.toLowerCase().includes(effectiveSearch))
+    .sort((a, b) => String(b.createdAt || b.publishDate).localeCompare(String(a.createdAt || a.publishDate)));
+
+  const openCreateModal = (preset = {}) => {
+    setModalDraft({
+      title: preset.title || '',
+      description: preset.description || '',
+      category: preset.category || 'Academic',
+      audience: isFaculty ? 'Class' : 'Everyone',
+      targetDepartment: allDepartments[0] || 'Electronics',
+      targetBatch: (isFaculty ? facultyBatches[0] : allBatches[0]) || 'ECE-A',
+      priority: preset.priority || 'Normal',
+      publishDate: getTodayIsoDate(),
+      expiryDate: '',
+      status: 'Published'
+    });
+  };
+
+  const canModify = (ann) => isAdmin || (isFaculty && ann.authorName === user.name);
+
+  const openDetails = (ann) => {
+    onMarkRead(ann.id);
+    setDetailItem(ann);
+  };
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="COMMUNICATION HUB"
+        title="Announcements"
+        description={
+          isAdmin
+            ? 'Publish and manage institution-wide, department, and class announcements.'
+            : isFaculty
+              ? 'Share assignment reminders, test schedules, and academic updates with your assigned classes.'
+              : 'Stay updated with notices, test schedules, and academic announcements relevant to you.'
+        }
+        action={
+          canAuthor && (
+            <button type="button" className="primary-btn" onClick={() => openCreateModal()}>
+              <Plus size={16} /> New announcement
+            </button>
+          )
+        }
+      />
+
+      {isFaculty && (
+        <div className="quick-template-bar">
+          <span>Quick publish for assigned classes:</span>
+          <button type="button" className="outline-btn" onClick={() => openCreateModal({ title: 'Assignment Reminder: ', category: 'Academic', priority: 'Normal' })}>
+            Assignment reminder
+          </button>
+          <button type="button" className="outline-btn" onClick={() => openCreateModal({ title: 'Test Schedule: ', category: 'Examination', priority: 'High' })}>
+            Test schedule
+          </button>
+          <button type="button" className="outline-btn" onClick={() => openCreateModal({ title: 'Academic Update: ', category: 'Academic', priority: 'Normal' })}>
+            Academic update
+          </button>
+        </div>
+      )}
+
+      <div className="toolbar">
+        <div className="tabs">
+          {['All', ...ANNOUNCEMENT_CATEGORIES].map(cat => (
+            <button key={cat} type="button" className={categoryFilter === cat ? 'active' : ''} onClick={() => setCategoryFilter(cat)}>
+              {cat}
+            </button>
+          ))}
+        </div>
+        <div className="toolbar-right">
+          <div className="searchbox inline-search">
+            <Search size={14} />
+            <input value={localSearch} onChange={e => setLocalSearch(e.target.value)} placeholder="Filter announcements..." />
+          </div>
+          <span className="soft-badge">{shown.length} total</span>
+        </div>
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="panel empty-state-panel">
+          <Megaphone size={28} />
+          <b>No announcements found</b>
+          <p>{canAuthor ? 'Create a new announcement to notify students and faculty.' : 'There are no announcements in this category right now.'}</p>
+        </div>
+      ) : (
+        <div className="announcement-grid">
+          {shown.map(ann => {
+            const isRead = (ann.readBy || []).some(em => em.toLowerCase() === user.email.toLowerCase());
+            const audienceLabel = ann.audience === 'Class'
+              ? `Class: ${ann.targetBatch}`
+              : ann.audience === 'Department'
+                ? `Dept: ${ann.targetDepartment}`
+                : ann.audience;
+            return (
+              <article key={ann.id} className={`panel announcement-card ${!isRead ? 'unread-ann' : ''}`}>
+                <div className="announcement-card-top">
+                  <div className="announcement-badges">
+                    <span className={`ann-cat-badge cat-${ann.category.toLowerCase()}`}>{ann.category}</span>
+                    <span className={`ann-prio-badge prio-${ann.priority.toLowerCase()}`}>{ann.priority}</span>
+                    {!isRead && <span className="ann-new-badge">NEW</span>}
+                    {ann.status === 'Draft' && <span className="soft-badge">Draft</span>}
+                  </div>
+                  {canModify(ann) && (
+                    <div className="table-actions">
+                      <button type="button" className="icon-btn tiny" onClick={() => setModalDraft({ ...ann })} title="Edit announcement">
+                        <Pencil size={13} />
+                      </button>
+                      <button type="button" className="icon-btn tiny danger" onClick={() => onDelete(ann)} title="Delete announcement">
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <h3>{ann.title}</h3>
+                <p>{ann.description}</p>
+
+                <div className="announcement-meta">
+                  <span><Users size={12} /> {audienceLabel}</span>
+                  <span><CalendarRange size={12} /> {ann.publishDate}{ann.expiryDate ? ` → ${ann.expiryDate}` : ''}</span>
+                  <span><UserCheck size={12} /> {ann.authorName} ({ann.authorRole})</span>
+                </div>
+
+                <div className="announcement-foot">
+                  <button type="button" className="text-btn" onClick={() => openDetails(ann)}>
+                    View details <ArrowUpRight size={13} />
+                  </button>
+                  {isStudent && !isRead && (
+                    <button type="button" className="outline-btn tiny-action-btn" onClick={() => onMarkRead(ann.id)}>
+                      <Check size={12} /> Mark as read
+                    </button>
+                  )}
+                  {isRead && <span className="read-tag"><CheckCheck size={12} /> Read</span>}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {modalDraft && (
+        <AnnouncementModal
+          user={user}
+          draft={modalDraft}
+          facultyBatches={facultyBatches}
+          allDepartments={allDepartments}
+          allBatches={allBatches}
+          onClose={() => setModalDraft(null)}
+          onSave={onSave}
+        />
+      )}
+
+      {detailItem && (
+        <div className="modal-backdrop" onClick={() => setDetailItem(null)}>
+          <div className="modal class-modal" onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <span className="eyebrow">{detailItem.category.toUpperCase()} · {detailItem.priority.toUpperCase()} PRIORITY</span>
+                <h2>{detailItem.title}</h2>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setDetailItem(null)}><X /></button>
+            </div>
+            <p className="detail-description">{detailItem.description}</p>
+            <div className="detail-meta-box">
+              <div><span>Published by</span><b>{detailItem.authorName} ({detailItem.authorRole})</b></div>
+              <div><span>Target audience</span><b>{detailItem.audience === 'Class' ? detailItem.targetBatch : detailItem.audience === 'Department' ? detailItem.targetDepartment : detailItem.audience}</b></div>
+              <div><span>Publication date</span><b>{detailItem.publishDate}</b></div>
+              {detailItem.expiryDate && <div><span>Expires on</span><b>{detailItem.expiryDate}</b></div>}
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="primary-btn" onClick={() => setDetailItem(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function AnnouncementModal({ user, draft, facultyBatches, allDepartments, allBatches, onClose, onSave }) {
+  const isAdmin = user.role === 'Admin';
+  const isEditing = Boolean(draft.id);
+  const [form, setForm] = useState(draft);
+  const [error, setError] = useState('');
+
+  const update = (k, v) => {
+    setForm(f => ({ ...f, [k]: v }));
+    if (error) setError('');
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    const res = onSave(form);
+    if (!res.ok) {
+      setError(res.error || 'Unable to save announcement.');
+    } else {
+      onClose();
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal class-modal" onSubmit={submit} onClick={e => e.stopPropagation()} noValidate>
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">{isAdmin ? 'INSTITUTION ANNOUNCEMENT' : 'CLASS ANNOUNCEMENT'}</span>
+            <h2>{isEditing ? 'Edit announcement' : 'Create announcement'}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose}><X /></button>
+        </div>
+
+        <Field label="Title">
+          <input required value={form.title} onChange={e => update('title', e.target.value)} placeholder="Enter announcement title" />
+        </Field>
+
+        <Field label="Description">
+          <textarea
+            rows={4}
+            required
+            value={form.description}
+            onChange={e => update('description', e.target.value)}
+            placeholder="Write the full announcement details..."
+          />
+        </Field>
+
+        <div className="form-row">
+          <Field label="Category">
+            <select value={form.category} onChange={e => update('category', e.target.value)}>
+              {ANNOUNCEMENT_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </Field>
+          <Field label="Priority">
+            <select value={form.priority} onChange={e => update('priority', e.target.value)}>
+              {ANNOUNCEMENT_PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </Field>
+        </div>
+
+        <div className="form-row">
+          <Field label="Target audience">
+            {isAdmin ? (
+              <select value={form.audience} onChange={e => update('audience', e.target.value)}>
+                <option value="Everyone">Everyone</option>
+                <option value="Students">Students</option>
+                <option value="Faculty">Faculty</option>
+                <option value="Department">Specific department</option>
+                <option value="Class">Specific class or section</option>
+              </select>
+            ) : (
+              <select value="Class" disabled>
+                <option value="Class">Assigned class / section only</option>
+              </select>
+            )}
+          </Field>
+
+          {form.audience === 'Department' && isAdmin ? (
+            <Field label="Select department">
+              <select value={form.targetDepartment} onChange={e => update('targetDepartment', e.target.value)}>
+                {allDepartments.map(d => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </Field>
+          ) : form.audience === 'Class' ? (
+            <Field label="Select class / section">
+              <select value={form.targetBatch} onChange={e => update('targetBatch', e.target.value)}>
+                {(isAdmin ? allBatches : facultyBatches).map(b => <option key={b} value={b}>{b}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Status">
+              <select value={form.status || 'Published'} onChange={e => update('status', e.target.value)}>
+                <option value="Published">Publish immediately</option>
+                <option value="Draft">Save as draft</option>
+              </select>
+            </Field>
+          )}
+        </div>
+
+        <div className="form-row">
+          <Field label="Publication date">
+            <input type="date" required value={form.publishDate} onChange={e => update('publishDate', e.target.value)} />
+          </Field>
+          <Field label="Expiry date (optional)">
+            <input type="date" value={form.expiryDate || ''} onChange={e => update('expiryDate', e.target.value)} />
+          </Field>
+        </div>
+
+        {error && <div className="error" role="alert"><AlertTriangle size={14} /><span>{error}</span></div>}
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary-btn">
+            <Send size={14} /> {isEditing ? 'Save changes' : form.status === 'Draft' ? 'Save draft' : 'Publish announcement'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function NotificationsView({ user, notifications, onMarkRead, onMarkAllRead }) {
+  const [filter, setFilter] = useState('All');
+  const [typeFilter, setTypeFilter] = useState('All');
+
+  const emailLower = user.email.toLowerCase();
+  const unreadCount = notifications.filter(
+    n => !(n.readBy || []).some(em => em.toLowerCase() === emailLower)
+  ).length;
+
+  const shown = notifications
+    .filter(n => {
+      const isRead = (n.readBy || []).some(em => em.toLowerCase() === emailLower);
+      if (filter === 'Unread' && isRead) return false;
+      if (filter === 'Read' && !isRead) return false;
+      if (typeFilter !== 'All' && n.type !== typeFilter) return false;
+      return true;
+    })
+    .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="NOTIFICATIONS CENTER"
+        title="Notifications"
+        description={`Notification history for ${user.name} (${unreadCount} unread).`}
+        action={
+          unreadCount > 0 && (
+            <button type="button" className="primary-btn" onClick={onMarkAllRead}>
+              <CheckCheck size={15} /> Mark All as Read
+            </button>
+          )
+        }
+      />
+
+      <div className="toolbar">
+        <div className="tabs">
+          {['All', 'Unread', 'Read'].map(f => (
+            <button key={f} type="button" className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>{f}</button>
+          ))}
+        </div>
+        <div className="toolbar-right">
+          <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
+            <option value="All">All types</option>
+            <option value="announcement">Announcements</option>
+            <option value="timetable">Timetable changes</option>
+            <option value="classroom">Classroom changes</option>
+            <option value="attendance_warning">Attendance warnings</option>
+            <option value="academic">Academic updates</option>
+          </select>
+          <span className="soft-badge">{shown.length} notifications</span>
+        </div>
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="panel empty-state-panel">
+          <Bell size={28} />
+          <b>No notifications to show</b>
+          <p>You are all caught up across timetable updates, attendance alerts, and announcements.</p>
+        </div>
+      ) : (
+        <div className="panel notif-history-list">
+          {shown.map(n => {
+            const isRead = (n.readBy || []).some(em => em.toLowerCase() === emailLower);
+            const dt = formatDateTimeLabel(n.timestamp);
+            return (
+              <div key={n.id} className={`notif-history-row ${isRead ? 'read' : 'unread'}`}>
+                <div className={`notif-type-icon type-${n.type}`}>
+                  <NotificationTypeIcon type={n.type} size={17} />
+                </div>
+                <div className="notif-history-body">
+                  <div className="notif-history-top">
+                    <b>{n.title}</b>
+                    {!isRead && <span className="ann-new-badge">UNREAD</span>}
+                  </div>
+                  <p>{n.description}</p>
+                  <small>{dt.date}{dt.time ? ` · ${dt.time}` : ''}</small>
+                </div>
+                {!isRead ? (
+                  <button type="button" className="outline-btn tiny-action-btn" onClick={() => onMarkRead(n.id)}>
+                    <Check size={13} /> Mark as Read
+                  </button>
+                ) : (
+                  <span className="read-tag"><CheckCheck size={13} /> Read</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
 }
 
 export default App;
