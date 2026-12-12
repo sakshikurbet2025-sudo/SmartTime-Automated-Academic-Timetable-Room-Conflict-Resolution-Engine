@@ -7,7 +7,8 @@ import {
   ShieldCheck, ArrowUpRight, Sun, Moon, Eye, EyeOff, ArrowLeft,
   Bell, Lock, UserCheck, BookOpenCheck, Compass, ClipboardCheck,
   Megaphone, CheckCheck, CalendarRange, AlertCircle, Info, Send,
-  Filter, TrendingUp, History, Check, XCircle
+  Filter, TrendingUp, History, Check, XCircle, ListChecks,
+  PackageSearch, Upload, Image, MapPin, Tag, ShieldAlert, FileCheck2, MessageSquare
 } from 'lucide-react';
 
 const DEMO_USERS = [
@@ -29,9 +30,9 @@ const LOGIN_PATHS = {
 };
 
 const ROLE_ALLOWED_PAGES = {
-  Student: ['Overview', 'Timetable', 'Attendance', 'Announcements', 'Notifications'],
-  Faculty: ['Overview', 'Timetable', 'Attendance', 'Announcements', 'Notifications', 'Subjects'],
-  Admin: ['Overview', 'Timetable', 'Schedule builder', 'People', 'Subjects', 'Classrooms', 'Attendance', 'Announcements', 'Notifications', 'Reports']
+  Student: ['Overview', 'Timetable', 'Attendance', 'Announcements', 'Lost & Found', 'Notifications'],
+  Faculty: ['Overview', 'Timetable', 'Attendance', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Subjects'],
+  Admin: ['Overview', 'Timetable', 'Schedule builder', 'People', 'Subjects', 'Classrooms', 'Attendance', 'Academic Tasks', 'Announcements', 'Lost & Found', 'Notifications', 'Reports']
 };
 
 const PORTAL_CONFIG = {
@@ -143,6 +144,12 @@ const COLOR_OPTIONS = [
   { value: 'mint', label: 'Mint' },
   { value: 'amber', label: 'Amber' }
 ];
+
+let uidSeq = 0;
+function makeUniqueId(prefix) {
+  uidSeq += 1;
+  return `${prefix}-${Date.now()}-${uidSeq}`;
+}
 
 function toMinutes(hhmm) {
   const parts = String(hhmm || '').split(':').map(Number);
@@ -609,7 +616,7 @@ function validateAndSaveAnnouncement({ draft, existingList, actorUser, subjectsL
   }
 
   const savedItem = {
-    id: isEditing ? existingTarget.id : `ANN-${Date.now()}`,
+    id: isEditing ? existingTarget.id : makeUniqueId('ANN'),
     title,
     description,
     category,
@@ -693,7 +700,7 @@ function createNotificationRecord({
   targetDepartment = ''
 }) {
   return {
-    id: `NOTIF-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: makeUniqueId('NOTIF'),
     dedupeKey,
     type,
     title,
@@ -716,6 +723,497 @@ function appendNotificationsUnique(existingList, newItems) {
     additions.push(item);
   }
   return [...additions, ...existingList];
+}
+
+const TASK_CATEGORIES = [
+  'Syllabus Completion',
+  'Attendance Submission',
+  'Internal Marks Submission',
+  'Assignment Evaluation',
+  'Lab Record Verification',
+  'Examination Preparation',
+  'Question Paper Submission',
+  'Other Academic Tasks'
+];
+
+const LOST_FOUND_CATEGORIES = [
+  'Electronics',
+  'ID Cards',
+  'Books and Notes',
+  'Bags',
+  'Water Bottles',
+  'Accessories',
+  'Clothing',
+  'Other'
+];
+
+const LOST_FOUND_STATUSES = [
+  'Pending Approval',
+  'Published',
+  'Claim Requested',
+  'Recovered',
+  'Rejected',
+  'Closed'
+];
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+
+const seedTasks = [
+  {
+    id: 'TASK-101',
+    title: 'Complete Unit 4 Sequential Circuits',
+    description: 'Wrap up synchronous counters and state diagram lectures for ECE-A.',
+    category: 'Syllabus Completion',
+    department: 'Electronics',
+    semester: 'Semester 3',
+    subjectCode: 'EC301',
+    subjectName: 'Digital Electronics',
+    facultyName: 'Dr. Ananya Rao',
+    facultyEmail: 'faculty@smarttime.com',
+    deadline: '2026-12-10',
+    progress: 70,
+    status: 'In Progress',
+    notes: [
+      { id: 'NOTE-1', text: 'Completed flip-flop excitation tables.', createdAt: '2026-12-09T14:00:00.000Z' }
+    ],
+    createdAt: '2026-12-02T09:00:00.000Z',
+    updatedAt: '2026-12-09T14:00:00.000Z',
+    completedAt: null
+  },
+  {
+    id: 'TASK-102',
+    title: 'Submit Internal Assessment 2 Marks',
+    description: 'Verify and upload IA-2 evaluation marks for Analog Electronics.',
+    category: 'Internal Marks Submission',
+    department: 'Electronics',
+    semester: 'Semester 3',
+    subjectCode: 'EC304',
+    subjectName: 'Analog Electronics',
+    facultyName: 'Dr. Ananya Rao',
+    facultyEmail: 'faculty@smarttime.com',
+    deadline: '2026-12-18',
+    progress: 45,
+    status: 'In Progress',
+    notes: [],
+    createdAt: '2026-12-05T10:30:00.000Z',
+    updatedAt: '2026-12-10T11:00:00.000Z',
+    completedAt: null
+  },
+  {
+    id: 'TASK-103',
+    title: 'Upload Mid-Sem Attendance Sheet',
+    description: 'Finalize and submit consolidated attendance register for Signals & Systems.',
+    category: 'Attendance Submission',
+    department: 'Electronics',
+    semester: 'Semester 3',
+    subjectCode: 'EC302',
+    subjectName: 'Signals & Systems',
+    facultyName: 'Prof. Kiran Rao',
+    facultyEmail: 'kiran.rao@college.edu',
+    deadline: '2026-12-09',
+    progress: 40,
+    status: 'Pending',
+    notes: [],
+    createdAt: '2026-12-03T08:30:00.000Z',
+    updatedAt: '2026-12-08T16:00:00.000Z',
+    completedAt: null
+  },
+  {
+    id: 'TASK-104',
+    title: 'Evaluate Lab Assignment 2',
+    description: 'Grade linked list and stack lab submissions for Batch ECE-A.',
+    category: 'Assignment Evaluation',
+    department: 'Computer Science',
+    semester: 'Semester 3',
+    subjectCode: 'CS303',
+    subjectName: 'Data Structures',
+    facultyName: 'Prof. Neha Kulkarni',
+    facultyEmail: 'neha.k@college.edu',
+    deadline: '2026-12-11',
+    progress: 100,
+    status: 'Completed',
+    notes: [
+      { id: 'NOTE-2', text: 'All 42 submissions graded and published.', createdAt: '2026-12-11T17:00:00.000Z' }
+    ],
+    createdAt: '2026-12-04T09:00:00.000Z',
+    updatedAt: '2026-12-11T17:00:00.000Z',
+    completedAt: '2026-12-11T17:00:00.000Z'
+  }
+];
+
+const seedLostFoundReports = [
+  {
+    id: 'LF-101',
+    reportType: 'Found',
+    itemName: 'Casio FX-991EX Scientific Calculator',
+    description: 'Black and silver scientific calculator found on the front bench after the morning Signals & Systems lecture.',
+    category: 'Electronics',
+    location: 'Block B · Room 105',
+    date: '2026-12-10',
+    reporterName: 'Dr. Ananya Rao',
+    reporterEmail: 'faculty@smarttime.com',
+    reporterRole: 'Faculty',
+    privateContact: 'faculty@smarttime.com · Block A Cabin 12',
+    safeContactNote: 'Verified via SmartTime Campus Desk',
+    photoDataUrl: '',
+    photoName: '',
+    status: 'Published',
+    adminNote: 'Approved for campus listing.',
+    createdAt: '2026-12-10T11:30:00.000Z',
+    updatedAt: '2026-12-10T12:00:00.000Z'
+  },
+  {
+    id: 'LF-102',
+    reportType: 'Lost',
+    itemName: 'Navy Blue Laptop Backpack',
+    description: 'Contains Digital Electronics spiral notebook and a USB-C charger.',
+    category: 'Bags',
+    location: 'Computer Lab 02',
+    date: '2026-12-11',
+    reporterName: 'Pranav Shah',
+    reporterEmail: 'student@smarttime.com',
+    reporterRole: 'Student',
+    privateContact: 'student@smarttime.com',
+    safeContactNote: 'Contact via SmartTime Claim Process',
+    photoDataUrl: '',
+    photoName: '',
+    status: 'Published',
+    adminNote: 'Approved for campus listing.',
+    createdAt: '2026-12-11T15:00:00.000Z',
+    updatedAt: '2026-12-11T15:30:00.000Z'
+  },
+  {
+    id: 'LF-103',
+    reportType: 'Found',
+    itemName: 'Student ID Card (ECE Semester 3)',
+    description: 'Found near Central Library entrance turnstile.',
+    category: 'ID Cards',
+    location: 'Central Library',
+    date: '2026-12-12',
+    reporterName: 'Ishita Desai',
+    reporterEmail: 'ishita.desai@student.edu',
+    reporterRole: 'Student',
+    privateContact: 'ishita.desai@student.edu',
+    safeContactNote: 'Contact via SmartTime Claim Process',
+    photoDataUrl: '',
+    photoName: '',
+    status: 'Pending Approval',
+    adminNote: '',
+    createdAt: '2026-12-12T09:15:00.000Z',
+    updatedAt: '2026-12-12T09:15:00.000Z'
+  }
+];
+
+const seedLostFoundClaims = [];
+
+function getEffectiveTaskStatus(task, todayStr = getTodayIsoDate()) {
+  if (!task) return 'Pending';
+  if (task.status === 'Completed') return 'Completed';
+  if (task.deadline && task.deadline < todayStr) return 'Overdue';
+  if (task.status === 'In Progress' || Number(task.progress) > 0) return 'In Progress';
+  return 'Pending';
+}
+
+function getTaskStatusTone(effectiveStatus) {
+  if (effectiveStatus === 'Completed') return 'green';
+  if (effectiveStatus === 'Overdue') return 'red';
+  if (effectiveStatus === 'In Progress') return 'blue';
+  return 'yellow';
+}
+
+function validateAndSaveTask({ draft, existingTasks, actorUser, subjectsList }) {
+  if (!actorUser || actorUser.role !== 'Faculty') {
+    return { ok: false, error: 'Permission denied: only faculty members can create or edit academic tasks.' };
+  }
+
+  const isEditing = Boolean(draft.id);
+  const existing = isEditing ? existingTasks.find(t => t.id === draft.id) : null;
+  if (isEditing && !existing) {
+    return { ok: false, error: 'Task not found.' };
+  }
+  if (isEditing && existing.facultyName !== actorUser.name) {
+    return { ok: false, error: 'Permission denied: you can only manage your own assigned tasks.' };
+  }
+
+  const title = String(draft.title || '').trim();
+  const description = String(draft.description || '').trim();
+  const category = draft.category || TASK_CATEGORIES[0];
+  const deadline = String(draft.deadline || '').trim();
+  const subjectCode = String(draft.subjectCode || '').trim();
+  const matchedSubject = subjectsList.find(s => s.code === subjectCode);
+  const subjectName = matchedSubject?.name || String(draft.subjectName || 'General Academic').trim();
+  const department = matchedSubject?.department || String(draft.department || 'Electronics').trim();
+  const semester = String(draft.semester || 'Semester 3').trim();
+
+  if (!title) return { ok: false, error: 'Please enter a task title.' };
+  if (!description) return { ok: false, error: 'Please enter a task description.' };
+  if (!TASK_CATEGORIES.includes(category)) return { ok: false, error: 'Please select a valid task category.' };
+  if (!deadline) return { ok: false, error: 'Please set a task deadline.' };
+
+  let progress = Number(draft.progress);
+  if (Number.isNaN(progress)) progress = 0;
+  progress = Math.max(0, Math.min(100, Math.round(progress)));
+
+  let status = draft.status || (progress >= 100 ? 'Completed' : progress > 0 ? 'In Progress' : 'Pending');
+  if (status === 'Completed') progress = 100;
+  else if (progress === 100 && draft.status !== 'In Progress' && draft.status !== 'Pending') status = 'Completed';
+
+  const nowIso = new Date().toISOString();
+  let notes = Array.isArray(existing?.notes) ? [...existing.notes] : [];
+  const newNoteText = String(draft.newNote || '').trim();
+  if (newNoteText) {
+    notes = [
+      { id: makeUniqueId('NOTE'), text: newNoteText, createdAt: nowIso },
+      ...notes
+    ];
+  }
+
+  const savedTask = {
+    id: isEditing ? existing.id : makeUniqueId('TASK'),
+    title,
+    description,
+    category,
+    department,
+    semester,
+    subjectCode: subjectCode || existing?.subjectCode || 'GENERAL',
+    subjectName,
+    facultyName: actorUser.name,
+    facultyEmail: actorUser.email,
+    deadline,
+    progress,
+    status,
+    notes,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+    completedAt: status === 'Completed' ? (existing?.completedAt || nowIso) : null
+  };
+
+  const nextTasks = isEditing
+    ? existingTasks.map(t => (t.id === savedTask.id ? savedTask : t))
+    : [savedTask, ...existingTasks];
+
+  const wasAlreadyCompleted = existing?.status === 'Completed';
+  const newlyCompleted = savedTask.status === 'Completed' && !wasAlreadyCompleted;
+
+  return { ok: true, task: savedTask, nextTasks, isEditing, newlyCompleted };
+}
+
+function buildOverdueTaskNotifications(tasksList, existingNotifications, todayStr = getTodayIsoDate()) {
+  const existingKeys = new Set(existingNotifications.map(n => n.dedupeKey).filter(Boolean));
+  const pendingAlerts = [];
+  tasksList.forEach(task => {
+    const effective = getEffectiveTaskStatus(task, todayStr);
+    if (effective !== 'Overdue') return;
+    const dedupeKey = `task-overdue-${task.id}-${task.deadline}`;
+    if (existingKeys.has(dedupeKey)) return;
+    existingKeys.add(dedupeKey);
+    pendingAlerts.push(
+      createNotificationRecord({
+        dedupeKey,
+        type: 'task_overdue',
+        title: `Overdue Task Alert · ${task.subjectCode}`,
+        description: `${task.facultyName} (${task.department}) has an overdue task "${task.title}" (deadline ${task.deadline}).`,
+        targetRoles: ['Admin'],
+        targetDepartment: task.department
+      })
+    );
+  });
+  return pendingAlerts;
+}
+
+function validateImageFile(file) {
+  if (!file) return { ok: false, error: 'No image file selected.' };
+  const fileType = String(file.type || '').toLowerCase();
+  const fileName = String(file.name || '').toLowerCase();
+  const hasAllowedExt = /\.(jpg|jpeg|png|webp)$/i.test(fileName);
+  if (!ALLOWED_IMAGE_TYPES.includes(fileType) && !hasAllowedExt) {
+    return { ok: false, error: 'Invalid image format. Please select a JPG, JPEG, PNG, or WEBP file.' };
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    return { ok: false, error: 'Image is too large. Maximum allowed size is 5 MB.' };
+  }
+  return { ok: true };
+}
+
+function validateAndCreateLostFoundReport({ draft, existingReports, actorUser }) {
+  if (!actorUser || !['Student', 'Faculty', 'Admin'].includes(actorUser.role)) {
+    return { ok: false, error: 'Permission denied: please sign in to submit a report.' };
+  }
+
+  const reportType = draft.reportType === 'Found' ? 'Found' : 'Lost';
+  const itemName = String(draft.itemName || '').trim();
+  const description = String(draft.description || '').trim();
+  const category = draft.category || 'Other';
+  const location = String(draft.location || '').trim();
+  const date = String(draft.date || getTodayIsoDate()).trim();
+  const privateContact = String(draft.privateContact || '').trim();
+  const safeContactNote = String(draft.safeContactNote || '').trim() || 'Contact via SmartTime Verified Claim Desk';
+  const photoDataUrl = String(draft.photoDataUrl || '');
+  const photoName = String(draft.photoName || '');
+
+  if (!itemName) return { ok: false, error: 'Please enter the item name.' };
+  if (!description) return { ok: false, error: 'Please enter an item description.' };
+  if (!LOST_FOUND_CATEGORIES.includes(category)) return { ok: false, error: 'Please select a valid category.' };
+  if (!location) return { ok: false, error: 'Please enter the location where the item was lost or found.' };
+  if (!date) return { ok: false, error: 'Please select the date.' };
+  if (!privateContact) return { ok: false, error: 'Please provide contact details (kept private for Admin claim verification).' };
+
+  if (photoDataUrl && !photoDataUrl.startsWith('data:image/')) {
+    return { ok: false, error: 'Invalid uploaded image data. Please select a JPG, PNG, or WEBP image.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const report = {
+    id: makeUniqueId('LF'),
+    reportType,
+    itemName,
+    description,
+    category,
+    location,
+    date,
+    reporterName: actorUser.name,
+    reporterEmail: actorUser.email,
+    reporterRole: actorUser.role,
+    privateContact,
+    safeContactNote,
+    photoDataUrl,
+    photoName,
+    status: actorUser.role === 'Admin' ? 'Published' : 'Pending Approval',
+    adminNote: '',
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+
+  return {
+    ok: true,
+    report,
+    nextReports: [report, ...existingReports]
+  };
+}
+
+function submitLostFoundClaim({ reportId, proofDescription, safeContactHandle, existingReports, existingClaims, actorUser }) {
+  if (!actorUser || !['Student', 'Faculty', 'Admin'].includes(actorUser.role)) {
+    return { ok: false, error: 'Permission denied: please sign in to submit a claim.' };
+  }
+
+  const report = existingReports.find(r => r.id === reportId);
+  if (!report) return { ok: false, error: 'Item report not found.' };
+  if (report.status !== 'Published' && report.status !== 'Claim Requested') {
+    return { ok: false, error: 'Claims can only be submitted for published items.' };
+  }
+  if (report.reporterEmail.toLowerCase() === actorUser.email.toLowerCase()) {
+    return { ok: false, error: 'You cannot submit a claim on your own report.' };
+  }
+
+  const proof = String(proofDescription || '').trim();
+  if (!proof || proof.length < 6) {
+    return { ok: false, error: 'Please provide clear verification details (e.g. unique marks, contents, or serial info).' };
+  }
+
+  const duplicatePending = existingClaims.some(
+    c => c.reportId === reportId &&
+      c.claimantEmail.toLowerCase() === actorUser.email.toLowerCase() &&
+      c.status === 'Pending'
+  );
+  if (duplicatePending) {
+    return { ok: false, error: 'You already have a pending claim for this item.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const claim = {
+    id: makeUniqueId('CLAIM'),
+    reportId,
+    claimantName: actorUser.name,
+    claimantEmail: actorUser.email,
+    claimantRole: actorUser.role,
+    proofDescription: proof,
+    safeContactHandle: String(safeContactHandle || '').trim() || 'SmartTime Verified Desk',
+    status: 'Pending',
+    reviewedBy: '',
+    reviewedAt: '',
+    createdAt: nowIso
+  };
+
+  const nextReports = existingReports.map(r =>
+    r.id === reportId ? { ...r, status: 'Claim Requested', updatedAt: nowIso } : r
+  );
+
+  return {
+    ok: true,
+    claim,
+    report,
+    nextReports,
+    nextClaims: [claim, ...existingClaims]
+  };
+}
+
+function updateLostFoundReportStatus({ reportId, nextStatus, adminNote = '', existingReports, actorUser }) {
+  if (!actorUser || actorUser.role !== 'Admin') {
+    return { ok: false, error: 'Permission denied: only administrators can review or update report statuses.' };
+  }
+  const target = existingReports.find(r => r.id === reportId);
+  if (!target) return { ok: false, error: 'Report not found.' };
+  if (!LOST_FOUND_STATUSES.includes(nextStatus)) {
+    return { ok: false, error: 'Invalid Lost & Found status.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const updated = {
+    ...target,
+    status: nextStatus,
+    adminNote: String(adminNote || target.adminNote || '').trim(),
+    updatedAt: nowIso
+  };
+  return {
+    ok: true,
+    report: updated,
+    nextReports: existingReports.map(r => (r.id === reportId ? updated : r))
+  };
+}
+
+function reviewLostFoundClaimAction({ claimId, decision, existingClaims, existingReports, actorUser }) {
+  if (!actorUser || actorUser.role !== 'Admin') {
+    return { ok: false, error: 'Permission denied: only administrators can approve or reject claims.' };
+  }
+  const claim = existingClaims.find(c => c.id === claimId);
+  if (!claim) return { ok: false, error: 'Claim not found.' };
+  if (decision !== 'Approved' && decision !== 'Rejected') {
+    return { ok: false, error: 'Invalid claim decision.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextClaims = existingClaims.map(c =>
+    c.id === claimId
+      ? { ...c, status: decision, reviewedBy: actorUser.name, reviewedAt: nowIso }
+      : c
+  );
+
+  const report = existingReports.find(r => r.id === claim.reportId);
+  let nextReports = existingReports;
+  if (report) {
+    if (decision === 'Approved') {
+      nextReports = existingReports.map(r =>
+        r.id === report.id ? { ...r, status: 'Recovered', updatedAt: nowIso } : r
+      );
+    } else {
+      const hasOtherPending = nextClaims.some(c => c.reportId === report.id && c.status === 'Pending');
+      if (!hasOtherPending && report.status === 'Claim Requested') {
+        nextReports = existingReports.map(r =>
+          r.id === report.id ? { ...r, status: 'Published', updatedAt: nowIso } : r
+        );
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    decision,
+    claim: { ...claim, status: decision },
+    report,
+    nextClaims,
+    nextReports
+  };
 }
 
 function validateStoredSession(raw) {
@@ -864,6 +1362,30 @@ function App() {
       return saved ? JSON.parse(saved) : seedNotifications;
     } catch {
       return seedNotifications;
+    }
+  });
+  const [tasks, setTasks] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-tasks');
+      return saved ? JSON.parse(saved) : seedTasks;
+    } catch {
+      return seedTasks;
+    }
+  });
+  const [lostFoundReports, setLostFoundReports] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-lost-found');
+      return saved ? JSON.parse(saved) : seedLostFoundReports;
+    } catch {
+      return seedLostFoundReports;
+    }
+  });
+  const [lostFoundClaims, setLostFoundClaims] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smarttime-lost-found-claims');
+      return saved ? JSON.parse(saved) : seedLostFoundClaims;
+    } catch {
+      return seedLostFoundClaims;
     }
   });
   const [query, setQuery] = useState('');
@@ -1038,6 +1560,26 @@ function App() {
     localStorage.setItem('smarttime-notifications', JSON.stringify(next));
   };
 
+  const persistTasks = (next) => {
+    setTasks(next);
+    localStorage.setItem('smarttime-tasks', JSON.stringify(next));
+  };
+
+  const persistLostFoundReports = (next) => {
+    try {
+      localStorage.setItem('smarttime-lost-found', JSON.stringify(next));
+      setLostFoundReports(next);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const persistLostFoundClaims = (next) => {
+    setLostFoundClaims(next);
+    localStorage.setItem('smarttime-lost-found-claims', JSON.stringify(next));
+  };
+
   const pushNotifications = (newItems) => {
     if (!newItems || newItems.length === 0) return;
     setNotifications(prev => {
@@ -1046,6 +1588,14 @@ function App() {
       return next;
     });
   };
+
+  // Automatic deduplicated overdue task alerts (fires only when new overdue tasks lack an alert)
+  useEffect(() => {
+    const overdueAlerts = buildOverdueTaskNotifications(tasks, notifications);
+    if (overdueAlerts.length > 0) {
+      pushNotifications(overdueAlerts);
+    }
+  }, [tasks]);
 
   const saveEvents = (next) => {
     if (!requireAdminRole('update timetables')) return;
@@ -1388,6 +1938,232 @@ function App() {
     setShowAdd(true);
   };
 
+  const saveAcademicTask = (draft) => {
+    const verified = validateStoredSession(user);
+    const res = validateAndSaveTask({
+      draft,
+      existingTasks: tasks,
+      actorUser: verified,
+      subjectsList: subjects
+    });
+    if (!res.ok) return res;
+
+    persistTasks(res.nextTasks);
+
+    const extraAlerts = buildOverdueTaskNotifications([res.task], notifications);
+    if (res.newlyCompleted) {
+      extraAlerts.push(
+        createNotificationRecord({
+          dedupeKey: `task-completed-${res.task.id}-${res.task.completedAt}`,
+          type: 'task_completed',
+          title: `Academic Task Completed · ${res.task.subjectCode}`,
+          description: `${res.task.facultyName} completed "${res.task.title}" (${res.task.department}).`,
+          targetRoles: ['Admin'],
+          targetDepartment: res.task.department
+        })
+      );
+    }
+    if (extraAlerts.length > 0) pushNotifications(extraAlerts);
+
+    notify(res.isEditing ? 'Academic task updated.' : 'Academic task created.');
+    return { ok: true, task: res.task };
+  };
+
+  const createLostFoundReport = (draft) => {
+    const verified = validateStoredSession(user);
+    const res = validateAndCreateLostFoundReport({
+      draft,
+      existingReports: lostFoundReports,
+      actorUser: verified
+    });
+    if (!res.ok) return res;
+
+    const savedOk = persistLostFoundReports(res.nextReports);
+    if (!savedOk) {
+      return {
+        ok: false,
+        error: 'Storage limit reached while saving the photo. Please remove the image or use a smaller photo.'
+      };
+    }
+
+    pushNotifications([
+      createNotificationRecord({
+        dedupeKey: `lf-new-${res.report.id}`,
+        type: 'lost_found',
+        title: `New ${res.report.reportType} Item Report`,
+        description: `${res.report.reporterName} reported "${res.report.itemName}" (${res.report.category}) at ${res.report.location}.`,
+        targetRoles: ['Admin']
+      })
+    ]);
+
+    notify(
+      res.report.status === 'Pending Approval'
+        ? 'Report submitted and awaiting Admin approval.'
+        : 'Lost & Found report published.'
+    );
+    return { ok: true, report: res.report };
+  };
+
+  const reviewLostFoundReport = (reportId, nextStatus, adminNote = '') => {
+    const verified = validateStoredSession(user);
+    const res = updateLostFoundReportStatus({
+      reportId,
+      nextStatus,
+      adminNote,
+      existingReports: lostFoundReports,
+      actorUser: verified
+    });
+    if (!res.ok) {
+      notify(res.error);
+      return res;
+    }
+
+    persistLostFoundReports(res.nextReports);
+
+    const r = res.report;
+    const notesToSend = [];
+    if (nextStatus === 'Published') {
+      notesToSend.push(
+        createNotificationRecord({
+          dedupeKey: `lf-approved-${r.id}-${r.updatedAt}`,
+          type: 'lost_found',
+          title: `${r.reportType} Item Approved · ${r.itemName}`,
+          description: `Reported at ${r.location} (${r.date}) is now published in Lost & Found.`,
+          targetRoles: ['Student', 'Faculty']
+        })
+      );
+    } else if (nextStatus === 'Rejected') {
+      notesToSend.push(
+        createNotificationRecord({
+          dedupeKey: `lf-rejected-${r.id}-${r.updatedAt}`,
+          type: 'lost_found',
+          title: `Lost & Found Report Rejected`,
+          description: `Your report for "${r.itemName}" was rejected by Admin.${adminNote ? ` Note: ${adminNote}` : ''}`,
+          targetRoles: [r.reporterRole],
+          targetEmails: [r.reporterEmail]
+        })
+      );
+    } else if (nextStatus === 'Recovered') {
+      const claimEmails = lostFoundClaims
+        .filter(c => c.reportId === r.id)
+        .map(c => c.claimantEmail);
+      const recipients = Array.from(new Set([r.reporterEmail, ...claimEmails]));
+      notesToSend.push(
+        createNotificationRecord({
+          dedupeKey: `lf-recovered-${r.id}-${r.updatedAt}`,
+          type: 'lost_found',
+          title: `Item Recovered · ${r.itemName}`,
+          description: `"${r.itemName}" (${r.location}) has been marked as Recovered.`,
+          targetRoles: ['Student', 'Faculty', 'Admin'],
+          targetEmails: recipients
+        })
+      );
+    }
+    if (notesToSend.length > 0) pushNotifications(notesToSend);
+
+    notify(`Report status updated to ${nextStatus}.`);
+    return { ok: true, report: res.report };
+  };
+
+  const requestRemoveLostFoundReport = (report) => {
+    if (!requireAdminRole('remove Lost & Found reports')) return;
+    setConfirmDialog({
+      title: 'Remove Lost & Found report?',
+      message: `Are you sure you want to permanently remove "${report.itemName}"?`,
+      confirmLabel: 'Remove report',
+      onConfirm: () => {
+        persistLostFoundReports(lostFoundReports.filter(r => r.id !== report.id));
+        persistLostFoundClaims(lostFoundClaims.filter(c => c.reportId !== report.id));
+        setConfirmDialog(null);
+        notify('Lost & Found report removed.');
+      }
+    });
+  };
+
+  const createLostFoundClaim = (reportId, proofDescription, safeContactHandle) => {
+    const verified = validateStoredSession(user);
+    const res = submitLostFoundClaim({
+      reportId,
+      proofDescription,
+      safeContactHandle,
+      existingReports: lostFoundReports,
+      existingClaims: lostFoundClaims,
+      actorUser: verified
+    });
+    if (!res.ok) return res;
+
+    persistLostFoundReports(res.nextReports);
+    persistLostFoundClaims(res.nextClaims);
+
+    pushNotifications([
+      createNotificationRecord({
+        dedupeKey: `lf-claim-admin-${res.claim.id}`,
+        type: 'lost_found',
+        title: `New Item Claim · ${res.report.itemName}`,
+        description: `${res.claim.claimantName} (${res.claim.claimantRole}) submitted a claim for "${res.report.itemName}".`,
+        targetRoles: ['Admin']
+      }),
+      createNotificationRecord({
+        dedupeKey: `lf-claim-reporter-${res.claim.id}`,
+        type: 'lost_found',
+        title: `Claim Received · ${res.report.itemName}`,
+        description: `Someone submitted a claim for "${res.report.itemName}". Admin is verifying the claim safely.`,
+        targetRoles: [res.report.reporterRole],
+        targetEmails: [res.report.reporterEmail]
+      })
+    ]);
+
+    notify('Claim submitted for Admin verification.');
+    return { ok: true, claim: res.claim };
+  };
+
+  const reviewLostFoundClaim = (claimId, decision) => {
+    const verified = validateStoredSession(user);
+    const res = reviewLostFoundClaimAction({
+      claimId,
+      decision,
+      existingClaims: lostFoundClaims,
+      existingReports: lostFoundReports,
+      actorUser: verified
+    });
+    if (!res.ok) {
+      notify(res.error);
+      return res;
+    }
+
+    persistLostFoundClaims(res.nextClaims);
+    persistLostFoundReports(res.nextReports);
+
+    const itemTitle = res.report?.itemName || 'Lost & Found item';
+    const notes = [
+      createNotificationRecord({
+        dedupeKey: `lf-claim-dec-${claimId}-${decision}`,
+        type: 'lost_found',
+        title: `Claim ${decision} · ${itemTitle}`,
+        description: decision === 'Approved'
+          ? `Your claim for "${itemTitle}" was approved! The item is marked Recovered.`
+          : `Your claim for "${itemTitle}" was rejected by Admin.`,
+        targetRoles: [res.claim.claimantRole],
+        targetEmails: [res.claim.claimantEmail]
+      })
+    ];
+    if (res.report && decision === 'Approved') {
+      notes.push(
+        createNotificationRecord({
+          dedupeKey: `lf-claim-rep-recovered-${res.report.id}-${claimId}`,
+          type: 'lost_found',
+          title: `Item Recovered · ${itemTitle}`,
+          description: `Claim verified for "${itemTitle}". Case marked Recovered.`,
+          targetRoles: [res.report.reporterRole],
+          targetEmails: [res.report.reporterEmail]
+        })
+      );
+    }
+    pushNotifications(notes);
+    notify(`Claim ${decision.toLowerCase()}.`);
+    return { ok: true };
+  };
+
   const route = parseRoute(pathname);
   const verifiedUser = validateStoredSession(user);
 
@@ -1428,6 +2204,9 @@ function App() {
     a => !(a.readBy || []).some(em => em.toLowerCase() === verifiedUser.email.toLowerCase())
   ).length;
 
+  const overdueTasksCount = tasks.filter(t => getEffectiveTaskStatus(t) === 'Overdue').length;
+  const pendingLostFoundCount = lostFoundReports.filter(r => r.status === 'Pending Approval' || r.status === 'Claim Requested').length;
+
   const nav = isAdmin
     ? [
         {
@@ -1444,8 +2223,10 @@ function App() {
             { name: 'People', label: 'People', icon: Users },
             { name: 'Subjects', label: 'Subjects', icon: BookOpen },
             { name: 'Classrooms', label: 'Classrooms', icon: DoorOpen },
-            { name: 'Attendance', label: 'Attendance', icon: ClipboardCheck },
-            { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount }
+            { name: 'Attendance', label: 'Student Attendance', icon: ClipboardCheck },
+            { name: 'Academic Tasks', label: 'Academic Tasks', icon: ListChecks, badge: overdueTasksCount },
+            { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
+            { name: 'Lost & Found', label: 'Lost & Found', icon: PackageSearch, badge: pendingLostFoundCount }
           ]
         },
         {
@@ -1463,8 +2244,10 @@ function App() {
             items: [
               { name: 'Overview', label: 'Dashboard', icon: LayoutDashboard },
               { name: 'Timetable', label: 'My Timetable', icon: CalendarDays },
-              { name: 'Attendance', label: 'Attendance', icon: ClipboardCheck },
+              { name: 'Attendance', label: 'Student Attendance', icon: ClipboardCheck },
+              { name: 'Academic Tasks', label: 'Academic Tasks', icon: ListChecks },
               { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
+              { name: 'Lost & Found', label: 'Lost & Found', icon: PackageSearch },
               { name: 'Notifications', label: 'Notifications', icon: Bell, badge: unreadNotifCount }
             ]
           }
@@ -1477,6 +2260,7 @@ function App() {
               { name: 'Timetable', label: 'My Timetable', icon: CalendarDays },
               { name: 'Attendance', label: 'My Attendance', icon: ClipboardCheck },
               { name: 'Announcements', label: 'Announcements', icon: Megaphone, badge: unreadAnnouncementCount },
+              { name: 'Lost & Found', label: 'Lost & Found', icon: PackageSearch },
               { name: 'Notifications', label: 'Notifications', icon: Bell, badge: unreadNotifCount }
             ]
           }
@@ -1749,6 +2533,22 @@ function App() {
               query={query}
             />
           )}
+          {safeActive === 'Academic Tasks' && isAdmin && (
+            <AcademicTasksAdminView
+              tasks={tasks}
+              subjects={subjects}
+              query={query}
+            />
+          )}
+          {safeActive === 'Academic Tasks' && isFaculty && (
+            <AcademicTasksFacultyView
+              user={verifiedUser}
+              tasks={tasks}
+              subjects={subjects}
+              events={events}
+              onSaveTask={saveAcademicTask}
+            />
+          )}
           {safeActive === 'Announcements' && (
             <AnnouncementsView
               user={verifiedUser}
@@ -1760,6 +2560,19 @@ function App() {
               onSave={saveAnnouncement}
               onDelete={requestDeleteAnnouncement}
               onMarkRead={markAnnouncementRead}
+            />
+          )}
+          {safeActive === 'Lost & Found' && (
+            <LostFoundView
+              user={verifiedUser}
+              reports={lostFoundReports}
+              claims={lostFoundClaims}
+              query={query}
+              onCreateReport={createLostFoundReport}
+              onReviewReport={reviewLostFoundReport}
+              onRemoveReport={requestRemoveLostFoundReport}
+              onSubmitClaim={createLostFoundClaim}
+              onReviewClaim={reviewLostFoundClaim}
             />
           )}
           {safeActive === 'Notifications' && (
@@ -2990,7 +3803,9 @@ function NotificationTypeIcon({ type, size = 16 }) {
   if (type === 'announcement') return <Megaphone size={size} />;
   if (type === 'timetable') return <CalendarDays size={size} />;
   if (type === 'classroom') return <DoorOpen size={size} />;
-  if (type === 'attendance_warning') return <AlertTriangle size={size} />;
+  if (type === 'attendance_warning' || type === 'task_overdue') return <AlertTriangle size={size} />;
+  if (type === 'task_completed') return <FileCheck2 size={size} />;
+  if (type === 'lost_found') return <PackageSearch size={size} />;
   return <Sparkles size={size} />;
 }
 
@@ -4149,6 +4964,9 @@ function NotificationsView({ user, notifications, onMarkRead, onMarkAllRead }) {
             <option value="timetable">Timetable changes</option>
             <option value="classroom">Classroom changes</option>
             <option value="attendance_warning">Attendance warnings</option>
+            <option value="task_overdue">Overdue task alerts</option>
+            <option value="task_completed">Completed tasks</option>
+            <option value="lost_found">Lost &amp; Found updates</option>
             <option value="academic">Academic updates</option>
           </select>
           <span className="soft-badge">{shown.length} notifications</span>
@@ -4192,6 +5010,1088 @@ function NotificationsView({ user, notifications, onMarkRead, onMarkAllRead }) {
         </div>
       )}
     </>
+  );
+}
+
+function AcademicTasksAdminView({ tasks, subjects, query }) {
+  const [search, setSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState('All');
+  const [semFilter, setSemFilter] = useState('All');
+  const [subjectFilter, setSubjectFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+
+  const todayStr = getTodayIsoDate();
+  const enriched = tasks.map(t => ({ ...t, effectiveStatus: getEffectiveTaskStatus(t, todayStr) }));
+
+  const totalCount = enriched.length;
+  const completedCount = enriched.filter(t => t.effectiveStatus === 'Completed').length;
+  const overdueTasks = enriched.filter(t => t.effectiveStatus === 'Overdue');
+  const incompleteTasks = enriched.filter(t => t.effectiveStatus !== 'Completed');
+  const pendingCount = enriched.filter(t => t.effectiveStatus === 'Pending' || t.effectiveStatus === 'In Progress').length;
+
+  const departments = Array.from(new Set(enriched.map(t => t.department).filter(Boolean)));
+  const semesters = Array.from(new Set(enriched.map(t => t.semester).filter(Boolean)));
+  const subjectOptions = Array.from(new Set([
+    ...subjects.map(s => s.code),
+    ...enriched.map(t => t.subjectCode).filter(Boolean)
+  ]));
+
+  const effectiveSearch = (search || query || '').trim().toLowerCase();
+  const shown = enriched
+    .filter(t => deptFilter === 'All' || t.department === deptFilter)
+    .filter(t => semFilter === 'All' || t.semester === semFilter)
+    .filter(t => subjectFilter === 'All' || t.subjectCode === subjectFilter)
+    .filter(t => {
+      if (statusFilter === 'All') return true;
+      if (statusFilter === 'Incomplete') return t.effectiveStatus !== 'Completed';
+      return t.effectiveStatus === statusFilter;
+    })
+    .filter(t => `${t.title} ${t.description} ${t.facultyName} ${t.subjectName} ${t.subjectCode} ${t.category}`.toLowerCase().includes(effectiveSearch))
+    .sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)));
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="ACADEMIC MONITORING"
+        title="Academic Tasks"
+        description="Monitor faculty academic milestones, completion percentages, deadlines, and overdue alerts."
+        action={
+          incompleteTasks.length > 0 && (
+            <button
+              type="button"
+              className="outline-btn"
+              onClick={() => setStatusFilter(s => (s === 'Incomplete' ? 'All' : 'Incomplete'))}
+            >
+              <Filter size={14} /> {statusFilter === 'Incomplete' ? 'Show All Tasks' : `Review Incomplete (${incompleteTasks.length})`}
+            </button>
+          )
+        }
+      />
+
+      <div className="stat-grid">
+        <Stat icon={ListChecks} label="Total Tasks" value={totalCount} trend="Across departments" tone="purple" />
+        <Stat icon={CheckCircle2} label="Completed Tasks" value={completedCount} trend={`${totalCount ? Math.round((completedCount / totalCount) * 100) : 0}% completed`} tone="green" />
+        <Stat icon={Clock3} label="Pending Tasks" value={pendingCount} trend="Pending & In Progress" tone="blue" />
+        <Stat icon={AlertTriangle} label="Overdue Tasks" value={overdueTasks.length} trend={overdueTasks.length ? 'Admin alert active' : 'All on track'} tone="orange" />
+      </div>
+
+      {incompleteTasks.length > 0 && (
+        <section className={`panel task-alerts-panel ${overdueTasks.length ? 'has-overdue' : ''}`}>
+          <div className="panel-head">
+            <div>
+              <h3>Incomplete &amp; Overdue Task Alerts</h3>
+              <p>Automatic monitoring of pending and past-deadline faculty tasks</p>
+            </div>
+            <button type="button" className="text-btn" onClick={() => setStatusFilter('Incomplete')}>
+              Filter all incomplete <ArrowUpRight size={13} />
+            </button>
+          </div>
+          <div className="task-alert-list">
+            {(overdueTasks.length > 0 ? overdueTasks : incompleteTasks.slice(0, 4)).map(t => (
+              <div className={`task-alert-row tone-${getTaskStatusTone(t.effectiveStatus)}`} key={`alert-${t.id}`} role="alert">
+                <AlertTriangle size={16} />
+                <div className="task-alert-body">
+                  <b>{t.title}</b>
+                  <span>
+                    Faculty: <b>{t.facultyName}</b> · Dept: <b>{t.department}</b> · Deadline: <b>{t.deadline}</b>
+                  </span>
+                </div>
+                <span className={`task-status-badge tone-${getTaskStatusTone(t.effectiveStatus)}`}>
+                  {t.effectiveStatus}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div className="panel">
+        <div className="task-filter-bar">
+          <div className="searchbox inline-search">
+            <Search size={15} />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search tasks or faculty..."
+            />
+          </div>
+          <div className="task-filter-selects">
+            <select value={deptFilter} onChange={e => setDeptFilter(e.target.value)} aria-label="Filter by department">
+              <option value="All">All departments</option>
+              {departments.map(d => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <select value={semFilter} onChange={e => setSemFilter(e.target.value)} aria-label="Filter by semester">
+              <option value="All">All semesters</option>
+              {semesters.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <select value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)} aria-label="Filter by subject">
+              <option value="All">All subjects</option>
+              {subjectOptions.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="Filter by status">
+              <option value="All">All statuses</option>
+              <option value="Incomplete">All Incomplete</option>
+              <option value="Overdue">Overdue</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Pending">Pending</option>
+              <option value="Completed">Completed</option>
+            </select>
+          </div>
+        </div>
+
+        {shown.length === 0 ? (
+          <div className="empty-state-inline">No academic tasks match the selected filters.</div>
+        ) : (
+          <div className="table-panel">
+            <table>
+              <thead>
+                <tr>
+                  <th>TASK &amp; CATEGORY</th>
+                  <th>FACULTY</th>
+                  <th>DEPT / SUBJECT</th>
+                  <th>DEADLINE</th>
+                  <th>COMPLETION</th>
+                  <th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map(t => {
+                  const tone = getTaskStatusTone(t.effectiveStatus);
+                  const latestNote = t.notes?.[0]?.text;
+                  return (
+                    <tr key={t.id}>
+                      <td>
+                        <b>{t.title}</b>
+                        <small className="table-sub">{t.category}{latestNote ? ` · Note: "${latestNote}"` : ''}</small>
+                      </td>
+                      <td><b>{t.facultyName}</b></td>
+                      <td>{t.department}<small className="table-sub">{t.subjectCode} · {t.semester}</small></td>
+                      <td><b>{t.deadline}</b></td>
+                      <td>
+                        <div className="task-progress-cell">
+                          <span>{t.progress}%</span>
+                          <div className={`att-progress tone-${tone}`}><i style={{ width: `${t.progress}%` }} /></div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`task-status-badge tone-${tone}`}>{t.effectiveStatus}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function AcademicTasksFacultyView({ user, tasks, subjects, events, onSaveTask }) {
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [taskModalDraft, setTaskModalDraft] = useState(null);
+  const [noteInputMap, setNoteInputMap] = useState({});
+
+  const todayStr = getTodayIsoDate();
+  const myTasks = tasks
+    .filter(t => t.facultyName === user.name)
+    .map(t => ({ ...t, effectiveStatus: getEffectiveTaskStatus(t, todayStr) }))
+    .sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)));
+
+  const assignedSubjects = getFacultyAssignedSubjects(user.name, subjects, events);
+  const completedCount = myTasks.filter(t => t.effectiveStatus === 'Completed').length;
+  const overdueCount = myTasks.filter(t => t.effectiveStatus === 'Overdue').length;
+  const pendingCount = myTasks.filter(t => t.effectiveStatus === 'Pending' || t.effectiveStatus === 'In Progress').length;
+
+  const shown = myTasks.filter(t => {
+    if (statusFilter === 'All') return true;
+    if (statusFilter === 'Pending & Overdue') return t.effectiveStatus !== 'Completed';
+    return t.effectiveStatus === statusFilter;
+  });
+
+  const openCreateTask = () => {
+    setTaskModalDraft({
+      title: '',
+      description: '',
+      category: TASK_CATEGORIES[0],
+      subjectCode: assignedSubjects[0]?.code || 'GENERAL',
+      subjectName: assignedSubjects[0]?.name || 'General Academic',
+      department: assignedSubjects[0]?.department || 'Electronics',
+      semester: 'Semester 3',
+      deadline: todayStr,
+      progress: 0,
+      status: 'Pending',
+      newNote: ''
+    });
+  };
+
+  const handleMarkCompleted = (task) => {
+    onSaveTask({
+      ...task,
+      status: 'Completed',
+      progress: 100
+    });
+  };
+
+  const handleQuickProgress = (task, nextProgress) => {
+    const p = Number(nextProgress);
+    onSaveTask({
+      ...task,
+      progress: p,
+      status: p >= 100 ? 'Completed' : p > 0 ? 'In Progress' : 'Pending'
+    });
+  };
+
+  const handleAddNote = (task) => {
+    const text = String(noteInputMap[task.id] || '').trim();
+    if (!text) return;
+    const res = onSaveTask({ ...task, newNote: text });
+    if (res.ok) {
+      setNoteInputMap(m => ({ ...m, [task.id]: '' }));
+    }
+  };
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="FACULTY WORKFLOW"
+        title="Academic Tasks"
+        description={`Create, track, and update your academic tasks and deadlines (${user.name}).`}
+        action={
+          <button type="button" className="primary-btn" onClick={openCreateTask}>
+            <Plus size={16} /> Create Task
+          </button>
+        }
+      />
+
+      <div className="stat-grid">
+        <Stat icon={ListChecks} label="My Tasks" value={myTasks.length} trend="Assigned to you" tone="purple" />
+        <Stat icon={CheckCircle2} label="Completed" value={completedCount} trend="Marked done" tone="green" />
+        <Stat icon={Clock3} label="Pending / In Progress" value={pendingCount} trend="Active tasks" tone="blue" />
+        <Stat icon={AlertTriangle} label="Overdue" value={overdueCount} trend={overdueCount ? 'Past deadline' : 'None overdue'} tone="orange" />
+      </div>
+
+      <div className="toolbar">
+        <div className="tabs">
+          {['All', 'Pending & Overdue', 'Overdue', 'In Progress', 'Pending', 'Completed'].map(tab => (
+            <button key={tab} type="button" className={statusFilter === tab ? 'active' : ''} onClick={() => setStatusFilter(tab)}>
+              {tab}
+            </button>
+          ))}
+        </div>
+        <span className="soft-badge">{shown.length} tasks</span>
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="panel empty-state-panel">
+          <ListChecks size={28} />
+          <b>No academic tasks found</b>
+          <p>Create an academic task to track syllabus completion, marks submission, or exam preparation.</p>
+        </div>
+      ) : (
+        <div className="task-card-grid">
+          {shown.map(task => {
+            const tone = getTaskStatusTone(task.effectiveStatus);
+            const isCompleted = task.effectiveStatus === 'Completed';
+            return (
+              <article className={`panel task-card tone-border-${tone}`} key={task.id}>
+                <div className="task-card-top">
+                  <span className="soft-badge">{task.category}</span>
+                  <span className={`task-status-badge tone-${tone}`}>{task.effectiveStatus}</span>
+                </div>
+
+                <h3>{task.title}</h3>
+                <p>{task.description}</p>
+
+                <div className="task-meta-line">
+                  <span><BookOpen size={12} /> {task.subjectCode} · {task.subjectName}</span>
+                  <span><CalendarDays size={12} /> Deadline: <b>{task.deadline}</b></span>
+                </div>
+
+                <div className="task-progress-block">
+                  <div className="task-progress-head">
+                    <span>Completion progress</span>
+                    <b>{task.progress}%</b>
+                  </div>
+                  <div className={`att-progress tone-${tone}`}><i style={{ width: `${task.progress}%` }} /></div>
+                  {!isCompleted && (
+                    <div className="task-quick-progress">
+                      <span>Quick update:</span>
+                      {[25, 50, 75, 100].map(pct => (
+                        <button
+                          key={pct}
+                          type="button"
+                          className={`slot-chip ${task.progress === pct ? 'active' : ''}`}
+                          onClick={() => handleQuickProgress(task, pct)}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {task.notes?.length > 0 && (
+                  <div className="task-notes-list">
+                    <b>Progress notes</b>
+                    {task.notes.slice(0, 2).map(n => (
+                      <small key={n.id}>• {n.text}</small>
+                    ))}
+                  </div>
+                )}
+
+                <div className="task-note-input-row">
+                  <input
+                    value={noteInputMap[task.id] || ''}
+                    onChange={e => setNoteInputMap(m => ({ ...m, [task.id]: e.target.value }))}
+                    placeholder="Add progress note..."
+                  />
+                  <button type="button" className="outline-btn tiny-action-btn" onClick={() => handleAddNote(task)}>
+                    Add note
+                  </button>
+                </div>
+
+                <div className="task-card-actions">
+                  <button type="button" className="outline-btn tiny-action-btn" onClick={() => setTaskModalDraft({ ...task, newNote: '' })}>
+                    <Pencil size={13} /> Edit task
+                  </button>
+                  {!isCompleted && (
+                    <button type="button" className="primary-btn tiny-action-btn" onClick={() => handleMarkCompleted(task)}>
+                      <CheckCircle2 size={13} /> Mark Completed
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {taskModalDraft && (
+        <TaskModal
+          draft={taskModalDraft}
+          assignedSubjects={assignedSubjects}
+          onClose={() => setTaskModalDraft(null)}
+          onSave={onSaveTask}
+        />
+      )}
+    </>
+  );
+}
+
+function TaskModal({ draft, assignedSubjects, onClose, onSave }) {
+  const isEditing = Boolean(draft.id);
+  const [form, setForm] = useState(draft);
+  const [error, setError] = useState('');
+
+  const update = (k, v) => {
+    setForm(f => ({ ...f, [k]: v }));
+    if (error) setError('');
+  };
+
+  const handleSubjectChange = (code) => {
+    const matched = assignedSubjects.find(s => s.code === code);
+    setForm(f => ({
+      ...f,
+      subjectCode: code,
+      subjectName: matched?.name || 'General Academic',
+      department: matched?.department || f.department || 'Electronics'
+    }));
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    const res = onSave(form);
+    if (!res.ok) setError(res.error || 'Unable to save task.');
+    else onClose();
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal class-modal" onSubmit={submit} onClick={e => e.stopPropagation()} noValidate>
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">ACADEMIC TASK</span>
+            <h2>{isEditing ? 'Edit academic task' : 'Create academic task'}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose}><X /></button>
+        </div>
+
+        <Field label="Task title">
+          <input required value={form.title} onChange={e => update('title', e.target.value)} placeholder="e.g. Complete Unit 4 Syllabus" />
+        </Field>
+
+        <Field label="Description">
+          <textarea rows={3} required value={form.description} onChange={e => update('description', e.target.value)} placeholder="Describe task deliverables..." />
+        </Field>
+
+        <div className="form-row">
+          <Field label="Task category">
+            <select value={form.category} onChange={e => update('category', e.target.value)}>
+              {TASK_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </Field>
+          <Field label="Deadline">
+            <input type="date" required value={form.deadline} onChange={e => update('deadline', e.target.value)} />
+          </Field>
+        </div>
+
+        <div className="form-row">
+          <Field label="Subject">
+            <select value={form.subjectCode} onChange={e => handleSubjectChange(e.target.value)}>
+              {assignedSubjects.map(s => (
+                <option key={s.code} value={s.code}>{s.code} · {s.name}</option>
+              ))}
+              <option value="GENERAL">General Academic</option>
+            </select>
+          </Field>
+          <Field label="Semester">
+            <select value={form.semester} onChange={e => update('semester', e.target.value)}>
+              <option>Semester 1</option>
+              <option>Semester 3</option>
+              <option>Semester 5</option>
+              <option>Semester 7</option>
+            </select>
+          </Field>
+        </div>
+
+        <div className="form-row">
+          <Field label={`Progress (${form.progress}%)`}>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              value={form.progress}
+              onChange={e => {
+                const p = Number(e.target.value);
+                setForm(f => ({
+                  ...f,
+                  progress: p,
+                  status: p === 100 ? 'Completed' : p > 0 ? 'In Progress' : 'Pending'
+                }));
+              }}
+            />
+          </Field>
+          <Field label="Status">
+            <select
+              value={form.status}
+              onChange={e => {
+                const nextStatus = e.target.value;
+                setForm(f => ({
+                  ...f,
+                  status: nextStatus,
+                  progress: nextStatus === 'Completed' ? 100 : f.progress === 100 ? 50 : f.progress
+                }));
+              }}
+            >
+              <option value="Pending">Pending</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Completed">Completed</option>
+            </select>
+          </Field>
+        </div>
+
+        <Field label="Progress note (optional)">
+          <input value={form.newNote || ''} onChange={e => update('newNote', e.target.value)} placeholder="Add an update note..." />
+        </Field>
+
+        {error && <div className="error" role="alert"><AlertTriangle size={14} /><span>{error}</span></div>}
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary-btn"><Save size={14} /> {isEditing ? 'Save changes' : 'Create task'}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function getLostFoundStatusTone(status) {
+  if (status === 'Recovered') return 'green';
+  if (status === 'Published') return 'blue';
+  if (status === 'Claim Requested') return 'yellow';
+  if (status === 'Rejected') return 'red';
+  return 'neutral';
+}
+
+function LostFoundView({
+  user,
+  reports,
+  claims,
+  query,
+  onCreateReport,
+  onReviewReport,
+  onRemoveReport,
+  onSubmitClaim,
+  onReviewClaim
+}) {
+  const isAdmin = user.role === 'Admin';
+  const [tab, setTab] = useState(isAdmin ? 'All Reports' : 'Browse');
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [locationFilter, setLocationFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [reportModalType, setReportModalType] = useState(null); // 'Lost' | 'Found' | null
+  const [selectedReportId, setSelectedReportId] = useState(null);
+
+  const visibleReports = reports.filter(r => {
+    if (isAdmin) return true;
+    if (r.reporterEmail.toLowerCase() === user.email.toLowerCase()) return true;
+    return ['Published', 'Claim Requested', 'Recovered', 'Closed'].includes(r.status);
+  });
+
+  const locations = Array.from(new Set(visibleReports.map(r => r.location).filter(Boolean)));
+  const effectiveSearch = (search || query || '').trim().toLowerCase();
+
+  const filteredReports = visibleReports
+    .filter(r => {
+      if (tab === 'My Reports') return r.reporterEmail.toLowerCase() === user.email.toLowerCase();
+      if (tab === 'Pending Review') return r.status === 'Pending Approval' || r.status === 'Claim Requested';
+      return true;
+    })
+    .filter(r => typeFilter === 'All' || r.reportType === typeFilter)
+    .filter(r => categoryFilter === 'All' || r.category === categoryFilter)
+    .filter(r => locationFilter === 'All' || r.location === locationFilter)
+    .filter(r => statusFilter === 'All' || r.status === statusFilter)
+    .filter(r => `${r.itemName} ${r.description} ${r.category} ${r.location}`.toLowerCase().includes(effectiveSearch))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+  const pendingClaims = claims.filter(c => c.status === 'Pending');
+  const selectedReport = reports.find(r => r.id === selectedReportId) || null;
+
+  const publishedCount = reports.filter(r => r.status === 'Published').length;
+  const recoveredCount = reports.filter(r => r.status === 'Recovered').length;
+  const pendingApprovalCount = reports.filter(r => r.status === 'Pending Approval').length;
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="CAMPUS LOST & FOUND"
+        title="Lost & Found"
+        description={
+          isAdmin
+            ? 'Review submitted lost/found reports, verify photos, approve claims, and close cases.'
+            : 'Report lost or found campus items, upload photographs, search listings, and submit safe claims.'
+        }
+        action={
+          <div className="heading-actions">
+            <button type="button" className="outline-btn" onClick={() => setReportModalType('Lost')}>
+              <Plus size={15} /> Report Lost Item
+            </button>
+            <button type="button" className="primary-btn" onClick={() => setReportModalType('Found')}>
+              <Plus size={15} /> Report Found Item
+            </button>
+          </div>
+        }
+      />
+
+      <div className="stat-grid">
+        <Stat icon={PackageSearch} label="Active Published" value={publishedCount} trend="Campus listings" tone="blue" />
+        <Stat icon={CheckCircle2} label="Recovered Items" value={recoveredCount} trend="Resolved cases" tone="green" />
+        <Stat icon={Clock3} label={isAdmin ? 'Pending Approval' : 'My Reports'} value={isAdmin ? pendingApprovalCount : visibleReports.filter(r => r.reporterEmail.toLowerCase() === user.email.toLowerCase()).length} trend={isAdmin ? 'Needs review' : 'Submitted by you'} tone="orange" />
+        <Stat icon={ShieldCheck} label="Pending Claims" value={pendingClaims.length} trend="Safe desk verification" tone="purple" />
+      </div>
+
+      <div className="toolbar">
+        <div className="tabs">
+          {(isAdmin ? ['All Reports', 'Pending Review', 'Claims', 'History'] : ['Browse', 'My Reports']).map(t => (
+            <button key={t} type="button" className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
+              {t}{t === 'Claims' && pendingClaims.length > 0 ? ` (${pendingClaims.length})` : ''}
+            </button>
+          ))}
+        </div>
+        <div className="toolbar-right">
+          <div className="searchbox inline-search">
+            <Search size={14} />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search items..." />
+          </div>
+        </div>
+      </div>
+
+      {tab === 'Claims' && isAdmin ? (
+        <div className="panel">
+          <div className="panel-head">
+            <div><h3>Item claim verification queue</h3><p>Review claimant ownership details before releasing recovered items</p></div>
+          </div>
+          {claims.length === 0 ? (
+            <div className="empty-state-inline">No item claims have been submitted yet.</div>
+          ) : (
+            <div className="table-panel">
+              <table>
+                <thead><tr><th>ITEM</th><th>CLAIMANT</th><th>VERIFICATION PROOF</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+                <tbody>
+                  {claims.map(c => {
+                    const rep = reports.find(r => r.id === c.reportId);
+                    return (
+                      <tr key={c.id}>
+                        <td>
+                          <b>{rep?.itemName || c.reportId}</b>
+                          <small className="table-sub">{rep?.location || ''}</small>
+                        </td>
+                        <td><b>{c.claimantName}</b><small className="table-sub">{c.claimantRole} · {c.claimantEmail}</small></td>
+                        <td>{c.proofDescription}</td>
+                        <td><span className={`task-status-badge tone-${c.status === 'Approved' ? 'green' : c.status === 'Rejected' ? 'red' : 'yellow'}`}>{c.status}</span></td>
+                        <td>
+                          {c.status === 'Pending' ? (
+                            <div className="table-actions">
+                              <button type="button" className="primary-btn tiny-action-btn" onClick={() => onReviewClaim(c.id, 'Approved')}>Approve</button>
+                              <button type="button" className="outline-btn tiny-action-btn danger-outline-btn" onClick={() => onReviewClaim(c.id, 'Rejected')}>Reject</button>
+                            </div>
+                          ) : (
+                            <small>Reviewed by {c.reviewedBy || 'Admin'}</small>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="panel lf-filters-panel">
+            <div className="task-filter-selects">
+              <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} aria-label="Filter Lost or Found">
+                <option value="All">Lost &amp; Found (All)</option>
+                <option value="Lost">Lost Items</option>
+                <option value="Found">Found Items</option>
+              </select>
+              <select value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)} aria-label="Filter by category">
+                <option value="All">All categories</option>
+                {LOST_FOUND_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <select value={locationFilter} onChange={e => setLocationFilter(e.target.value)} aria-label="Filter by location">
+                <option value="All">All locations</option>
+                {locations.map(loc => <option key={loc} value={loc}>{loc}</option>)}
+              </select>
+              <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="Filter by status">
+                <option value="All">All statuses</option>
+                {LOST_FOUND_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {filteredReports.length === 0 ? (
+            <div className="panel empty-state-panel">
+              <PackageSearch size={28} />
+              <b>No Lost &amp; Found reports match your filters</b>
+              <p>Try clearing filters or submit a new Lost or Found item report.</p>
+            </div>
+          ) : (
+            <div className="lf-grid">
+              {filteredReports.map(r => {
+                const statusTone = getLostFoundStatusTone(r.status);
+                return (
+                  <article className="panel lf-card" key={r.id}>
+                    <div className="lf-card-media" onClick={() => setSelectedReportId(r.id)}>
+                      {r.photoDataUrl ? (
+                        <img src={r.photoDataUrl} alt={r.itemName} />
+                      ) : (
+                        <div className="lf-media-placeholder">
+                          <Image size={26} />
+                          <span>No photo attached</span>
+                        </div>
+                      )}
+                      <span className={`lf-type-pill type-${r.reportType.toLowerCase()}`}>{r.reportType}</span>
+                    </div>
+
+                    <div className="lf-card-body">
+                      <div className="lf-card-badges">
+                        <span className="soft-badge">{r.category}</span>
+                        <span className={`task-status-badge tone-${statusTone}`}>{r.status}</span>
+                      </div>
+                      <h3>{r.itemName}</h3>
+                      <p>{r.description}</p>
+                      <div className="lf-card-meta">
+                        <span><MapPin size={12} /> {r.location}</span>
+                        <span><CalendarDays size={12} /> {r.date}</span>
+                      </div>
+                    </div>
+
+                    <div className="lf-card-foot">
+                      <button type="button" className="text-btn" onClick={() => setSelectedReportId(r.id)}>
+                        View details <ArrowUpRight size={13} />
+                      </button>
+                      {isAdmin && r.status === 'Pending Approval' && (
+                        <div className="table-actions">
+                          <button type="button" className="primary-btn tiny-action-btn" onClick={() => onReviewReport(r.id, 'Published')}>Approve</button>
+                          <button type="button" className="outline-btn tiny-action-btn danger-outline-btn" onClick={() => onReviewReport(r.id, 'Rejected')}>Reject</button>
+                        </div>
+                      )}
+                      {isAdmin && r.status !== 'Pending Approval' && (
+                        <button type="button" className="icon-btn tiny danger" onClick={() => onRemoveReport(r)} title="Remove report">
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {reportModalType && (
+        <LostFoundReportModal
+          user={user}
+          initialType={reportModalType}
+          onClose={() => setReportModalType(null)}
+          onSubmit={onCreateReport}
+        />
+      )}
+
+      {selectedReport && (
+        <LostFoundDetailModal
+          user={user}
+          report={selectedReport}
+          claims={claims.filter(c => c.reportId === selectedReport.id)}
+          onClose={() => setSelectedReportId(null)}
+          onSubmitClaim={onSubmitClaim}
+          onReviewReport={onReviewReport}
+          onReviewClaim={onReviewClaim}
+          onRemoveReport={(rep) => {
+            setSelectedReportId(null);
+            onRemoveReport(rep);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function compressImageToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => {
+      const rawDataUrl = String(reader.result || '');
+      if (typeof document === 'undefined') {
+        resolve(rawDataUrl);
+        return;
+      }
+      const img = new window.Image();
+      img.onload = () => {
+        const maxDim = 900;
+        const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const targetMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const compressed = canvas.toDataURL(targetMime, 0.78);
+        resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function LostFoundReportModal({ user, initialType, onClose, onSubmit }) {
+  const [form, setForm] = useState({
+    reportType: initialType || 'Lost',
+    itemName: '',
+    description: '',
+    category: LOST_FOUND_CATEGORIES[0],
+    location: '',
+    date: getTodayIsoDate(),
+    privateContact: user.email,
+    safeContactNote: 'Contact via SmartTime Verified Claim Desk',
+    photoDataUrl: '',
+    photoName: ''
+  });
+  const [photoError, setPhotoError] = useState('');
+  const [error, setError] = useState('');
+  const [loadingPhoto, setLoadingPhoto] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const update = (k, v) => {
+    setForm(f => ({ ...f, [k]: v }));
+    if (error) setError('');
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const validation = validateImageFile(file);
+    if (!validation.ok) {
+      setPhotoError(validation.error);
+      e.target.value = '';
+      return;
+    }
+    setPhotoError('');
+    setLoadingPhoto(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setForm(f => ({ ...f, photoDataUrl: dataUrl, photoName: file.name }));
+    } catch (err) {
+      setPhotoError(err?.message || 'Unable to process the selected image.');
+    } finally {
+      setLoadingPhoto(false);
+    }
+  };
+
+  const removePhoto = () => {
+    setForm(f => ({ ...f, photoDataUrl: '', photoName: '' }));
+    setPhotoError('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    const res = onSubmit(form);
+    if (!res.ok) setError(res.error || 'Could not submit report.');
+    else onClose();
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal class-modal" onSubmit={submit} onClick={e => e.stopPropagation()} noValidate>
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">CAMPUS LOST &amp; FOUND</span>
+            <h2>Report {form.reportType} Item</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose}><X /></button>
+        </div>
+
+        <div className="form-row">
+          <Field label="Report type">
+            <select value={form.reportType} onChange={e => update('reportType', e.target.value)}>
+              <option value="Lost">Lost Item</option>
+              <option value="Found">Found Item</option>
+            </select>
+          </Field>
+          <Field label="Category">
+            <select value={form.category} onChange={e => update('category', e.target.value)}>
+              {LOST_FOUND_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </Field>
+        </div>
+
+        <Field label="Item name">
+          <input required value={form.itemName} onChange={e => update('itemName', e.target.value)} placeholder="e.g. Black Wireless Headphones" />
+        </Field>
+
+        <Field label="Description">
+          <textarea rows={3} required value={form.description} onChange={e => update('description', e.target.value)} placeholder="Describe color, brand, identifying marks..." />
+        </Field>
+
+        <div className="form-row">
+          <Field label={`Location (${form.reportType === 'Lost' ? 'where lost' : 'where found'})`}>
+            <input required value={form.location} onChange={e => update('location', e.target.value)} placeholder="e.g. Block A · 204 or Library" />
+          </Field>
+          <Field label="Date">
+            <input type="date" required value={form.date} onChange={e => update('date', e.target.value)} />
+          </Field>
+        </div>
+
+        <Field label="Private contact details (only visible to Admin verification)">
+          <input required value={form.privateContact} onChange={e => update('privateContact', e.target.value)} placeholder="Email or phone for Admin claim verification" />
+        </Field>
+
+        <div className="photo-upload-box">
+          <div className="photo-upload-head">
+            <span>Upload Item Photo (optional · JPG, PNG, WEBP · max 5 MB)</span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+              onChange={handleFileChange}
+              className="hidden-file-input"
+              id="lf-photo-upload"
+            />
+            {!form.photoDataUrl && (
+              <label htmlFor="lf-photo-upload" className="outline-btn tiny-action-btn upload-trigger-label">
+                <Upload size={13} /> {loadingPhoto ? 'Processing...' : 'Upload Item Photo'}
+              </label>
+            )}
+          </div>
+
+          {form.photoDataUrl && (
+            <div className="photo-preview-wrap">
+              <img src={form.photoDataUrl} alt="Selected item preview" className="photo-preview-img" />
+              <div className="photo-preview-actions">
+                <small>{form.photoName || 'Attached photo'}</small>
+                <div className="table-actions">
+                  <label htmlFor="lf-photo-upload" className="outline-btn tiny-action-btn upload-trigger-label">
+                    Replace
+                  </label>
+                  <button type="button" className="outline-btn tiny-action-btn danger-outline-btn" onClick={removePhoto}>
+                    Remove
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {photoError && <div className="error" role="alert"><AlertTriangle size={14} /><span>{photoError}</span></div>}
+        </div>
+
+        {error && <div className="error" role="alert"><AlertTriangle size={14} /><span>{error}</span></div>}
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary-btn"><Send size={14} /> Submit Report</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function LostFoundDetailModal({
+  user,
+  report,
+  claims,
+  onClose,
+  onSubmitClaim,
+  onReviewReport,
+  onReviewClaim,
+  onRemoveReport
+}) {
+  const isAdmin = user.role === 'Admin';
+  const isReporter = report.reporterEmail.toLowerCase() === user.email.toLowerCase();
+  const canClaim = !isReporter && (report.status === 'Published' || report.status === 'Claim Requested');
+
+  const [proof, setProof] = useState('');
+  const [safeHandle, setSafeHandle] = useState('SmartTime In-App Claim Desk');
+  const [claimError, setClaimError] = useState('');
+  const [claimSuccess, setClaimSuccess] = useState('');
+  const [adminNote, setAdminNote] = useState(report.adminNote || '');
+
+  const handleClaimSubmit = (e) => {
+    e.preventDefault();
+    const res = onSubmitClaim(report.id, proof, safeHandle);
+    if (!res.ok) {
+      setClaimError(res.error || 'Could not submit claim.');
+      setClaimSuccess('');
+    } else {
+      setClaimError('');
+      setClaimSuccess('Your claim has been submitted for Admin verification.');
+      setProof('');
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal lf-detail-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">{report.reportType.toUpperCase()} ITEM · {report.category.toUpperCase()}</span>
+            <h2>{report.itemName}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose}><X /></button>
+        </div>
+
+        {report.photoDataUrl && (
+          <div className="lf-detail-photo">
+            <img src={report.photoDataUrl} alt={report.itemName} />
+          </div>
+        )}
+
+        <div className="lf-detail-badges">
+          <span className={`lf-type-pill inline type-${report.reportType.toLowerCase()}`}>{report.reportType}</span>
+          <span className={`task-status-badge tone-${getLostFoundStatusTone(report.status)}`}>{report.status}</span>
+        </div>
+
+        <p className="detail-description">{report.description}</p>
+
+        <div className="detail-meta-box">
+          <div><span>Location</span><b>{report.location}</b></div>
+          <div><span>Date</span><b>{report.date}</b></div>
+          <div><span>Submitted by</span><b>{report.reporterName} ({report.reporterRole})</b></div>
+          <div><span>Contact method</span><b>{isAdmin || isReporter ? report.privateContact : report.safeContactNote}</b></div>
+        </div>
+
+        {canClaim && (
+          <form className="lf-claim-form" onSubmit={handleClaimSubmit}>
+            <h4>Submit Ownership Claim</h4>
+            <p>Provide identifying details so Admin can verify ownership safely without exposing private contact info.</p>
+            <Field label="Verification details">
+              <textarea
+                rows={2}
+                required
+                value={proof}
+                onChange={e => { setProof(e.target.value); setClaimError(''); }}
+                placeholder="Describe unique marks, contents, serial number, or where you misplaced it..."
+              />
+            </Field>
+            <Field label="Preferred safe contact channel">
+              <input value={safeHandle} onChange={e => setSafeHandle(e.target.value)} />
+            </Field>
+            {claimError && <div className="error" role="alert"><AlertTriangle size={14} /><span>{claimError}</span></div>}
+            {claimSuccess && <div className="success-banner" role="status"><CheckCircle2 size={14} /><span>{claimSuccess}</span></div>}
+            <button type="submit" className="primary-btn"><ShieldCheck size={14} /> Submit Claim</button>
+          </form>
+        )}
+
+        {isAdmin && (
+          <div className="lf-admin-review-box">
+            <h4>Admin Review &amp; Case Actions</h4>
+            <Field label="Admin review note">
+              <input value={adminNote} onChange={e => setAdminNote(e.target.value)} placeholder="Optional verification note..." />
+            </Field>
+            <div className="lf-admin-action-row">
+              {report.status === 'Pending Approval' && (
+                <>
+                  <button type="button" className="primary-btn tiny-action-btn" onClick={() => onReviewReport(report.id, 'Published', adminNote)}>Approve &amp; Publish</button>
+                  <button type="button" className="outline-btn tiny-action-btn danger-outline-btn" onClick={() => onReviewReport(report.id, 'Rejected', adminNote)}>Reject Report</button>
+                </>
+              )}
+              {report.status !== 'Recovered' && (
+                <button type="button" className="outline-btn tiny-action-btn" onClick={() => onReviewReport(report.id, 'Recovered', adminNote)}>Mark Recovered</button>
+              )}
+              {report.status !== 'Closed' && (
+                <button type="button" className="outline-btn tiny-action-btn" onClick={() => onReviewReport(report.id, 'Closed', adminNote)}>Mark Unresolved / Closed</button>
+              )}
+              <button type="button" className="outline-btn tiny-action-btn danger-outline-btn" onClick={() => onRemoveReport(report)}>
+                <Trash2 size={13} /> Remove Report
+              </button>
+            </div>
+
+            {claims.length > 0 && (
+              <div className="lf-detail-claims">
+                <b>Submitted Claims ({claims.length})</b>
+                {claims.map(c => (
+                  <div className="lf-claim-row" key={c.id}>
+                    <div>
+                      <b>{c.claimantName} ({c.claimantRole})</b>
+                      <small>{c.proofDescription}</small>
+                    </div>
+                    {c.status === 'Pending' ? (
+                      <div className="table-actions">
+                        <button type="button" className="primary-btn tiny-action-btn" onClick={() => onReviewClaim(c.id, 'Approved')}>Approve</button>
+                        <button type="button" className="outline-btn tiny-action-btn danger-outline-btn" onClick={() => onReviewClaim(c.id, 'Rejected')}>Reject</button>
+                      </div>
+                    ) : (
+                      <span className={`task-status-badge tone-${c.status === 'Approved' ? 'green' : 'red'}`}>{c.status}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
