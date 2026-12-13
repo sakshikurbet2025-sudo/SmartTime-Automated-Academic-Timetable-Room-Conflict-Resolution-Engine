@@ -9,14 +9,25 @@ import {
   Megaphone, CheckCheck, CalendarRange, AlertCircle, Info, Send,
   Filter, TrendingUp, History, Check, XCircle, ListChecks,
   PackageSearch, Upload, Image, MapPin, Tag, ShieldAlert, FileCheck2, MessageSquare,
-  LayoutGrid, Printer, Loader2, FileSpreadsheet, Award, Shuffle
+  LayoutGrid, Printer, Loader2, FileSpreadsheet, Award, Shuffle, Database
 } from 'lucide-react';
-
-const DEMO_USERS = [
-  { email: 'admin@smarttime.com', password: 'Admin@2026', role: 'Admin', name: 'Aarav Mehta', initials: 'AM' },
-  { email: 'faculty@smarttime.com', password: 'Faculty@2026', role: 'Faculty', name: 'Dr. Ananya Rao', initials: 'AR', facultyId: 'FAC2026' },
-  { email: 'student@smarttime.com', password: 'Student@2026', role: 'Student', name: 'Pranav Shah', initials: 'PS', usn: '1ST24EC001' }
-];
+import { supabase, getSupabaseEnvStatus, verifySupabaseSession } from './lib/supabase.js';
+import {
+  dbMappers,
+  upsertRows,
+  updateRow,
+  deleteRow,
+  deleteWhere,
+  fetchProfileForAuthUser,
+  signInWithSupabasePortal,
+  signUpStudentWithSupabase,
+  adminProvisionAccountWithSupabase,
+  requestSupabasePasswordReset,
+  updateSupabasePassword,
+  signOutSupabase,
+  loadSmartTimeDatabaseWorkspace,
+  migrateLocalDataToSupabase
+} from './lib/db.js';
 
 const ROLE_PATHS = {
   Student: '/student/dashboard',
@@ -47,16 +58,12 @@ const PORTAL_CONFIG = {
     loginHeading: 'Student Login',
     loginSubtitle: 'Sign in with your student email or USN to view your timetable.',
     identifierLabel: 'Student email or USN',
-    identifierPlaceholder: 'student@smarttime.com or 1ST24EC001',
+    identifierPlaceholder: 'name@jcet.edu or 1ST24EC001',
     identifierType: 'emailOrUsn',
     heroEyebrow: 'STUDENT ACADEMIC PORTAL',
     heroTitle: 'Your learning week,',
     heroAccent: 'at a glance.',
     heroBody: 'Stay on top of lectures, lab sessions, and classroom changes across the semester.',
-    demoLabel: 'Demo Student credentials',
-    demoPrimary: 'student@smarttime.com',
-    demoAltId: '1ST24EC001',
-    demoPassword: 'Student@2026',
     icon: GraduationCap,
     previewTitle: 'ECE · Semester 3 · Batch A',
     previewRows: [
@@ -75,16 +82,12 @@ const PORTAL_CONFIG = {
     loginHeading: 'Faculty Login',
     loginSubtitle: 'Sign in with your faculty email or Faculty ID to view your teaching schedule.',
     identifierLabel: 'Faculty email or Faculty ID',
-    identifierPlaceholder: 'faculty@smarttime.com or FAC2026',
+    identifierPlaceholder: 'name@jcet.edu or FAC101',
     identifierType: 'emailOrFacultyId',
     heroEyebrow: 'FACULTY TEACHING PORTAL',
     heroTitle: 'Your teaching day,',
     heroAccent: 'perfectly aligned.',
     heroBody: 'View your weekly lecture slots, laboratory hours, and assigned curriculum in one place.',
-    demoLabel: 'Demo Faculty credentials',
-    demoPrimary: 'faculty@smarttime.com',
-    demoAltId: 'FAC2026',
-    demoPassword: 'Faculty@2026',
     icon: BookOpenCheck,
     previewTitle: 'Department of Electronics',
     previewRows: [
@@ -103,16 +106,12 @@ const PORTAL_CONFIG = {
     loginHeading: 'Administrator Login',
     loginSubtitle: 'Sign in with your administrator email to manage the SmartTime workspace.',
     identifierLabel: 'Admin email',
-    identifierPlaceholder: 'admin@smarttime.com',
+    identifierPlaceholder: 'admin@jcet.edu',
     identifierType: 'emailOnly',
     heroEyebrow: 'INSTITUTION ADMINISTRATION',
     heroTitle: 'Complete control,',
     heroAccent: 'zero conflicts.',
     heroBody: 'Orchestrate institution-wide schedules, resolve overlaps, and oversee academic resources.',
-    demoLabel: 'Demo Admin credentials',
-    demoPrimary: 'admin@smarttime.com',
-    demoAltId: null,
-    demoPassword: 'Admin@2026',
     icon: ShieldCheck,
     previewTitle: 'JCET Academic Suite',
     previewRows: [
@@ -435,11 +434,11 @@ function validateClassEventChange(candidate, allEvents, actorUser, excludeId = n
   };
 }
 const seedPeople = [
-  { id: 1, name: 'Dr. Ananya Rao', email: 'ananya.rao@college.edu', type: 'Faculty', department: 'Electronics', status: 'Active' },
-  { id: 2, name: 'Prof. Kiran Rao', email: 'kiran.rao@college.edu', type: 'Faculty', department: 'Electronics', status: 'Active' },
-  { id: 3, name: 'Prof. Neha Kulkarni', email: 'neha.k@college.edu', type: 'Faculty', department: 'Computer Science', status: 'Active' },
-  { id: 4, name: 'Pranav Shah', email: 'student@smarttime.com', type: 'Student', department: 'ECE · Semester 3', status: 'Active' },
-  { id: 5, name: 'Ishita Desai', email: 'ishita.desai@student.edu', type: 'Student', department: 'ECE · Semester 3', status: 'Active' }
+  { id: 1, name: 'Dr. Ananya Rao', email: 'ananya.rao@jcet.edu', type: 'Faculty', facultyId: 'FAC101', department: 'Electronics', status: 'Active' },
+  { id: 2, name: 'Prof. Kiran Rao', email: 'kiran.rao@jcet.edu', type: 'Faculty', facultyId: 'FAC102', department: 'Electronics', status: 'Active' },
+  { id: 3, name: 'Prof. Neha Kulkarni', email: 'neha.k@jcet.edu', type: 'Faculty', facultyId: 'FAC103', department: 'Computer Science', status: 'Active' },
+  { id: 4, name: 'Pranav Shah', email: 'pranav.shah@jcet.edu', type: 'Student', department: 'ECE · Semester 3', status: 'Active' },
+  { id: 5, name: 'Ishita Desai', email: 'ishita.desai@jcet.edu', type: 'Student', department: 'ECE · Semester 3', status: 'Active' }
 ];
 const seedSubjects = [
   { id: 1, code: 'EC301', name: 'Digital Electronics', faculty: 'Dr. Ananya Rao', hours: 4, department: 'Electronics', batches: ['ECE-A'] },
@@ -451,13 +450,13 @@ const seedSubjects = [
 
 // Clearly identified sample student-to-class dataset for frontend demonstration
 const seedStudents = [
-  { id: 'STU-1', name: 'Pranav Shah', usn: '1ST24EC001', email: 'student@smarttime.com', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
-  { id: 'STU-2', name: 'Ishita Desai', usn: '1ST24EC002', email: 'ishita.desai@student.edu', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
-  { id: 'STU-3', name: 'Rohan Verma', usn: '1ST24EC003', email: 'rohan.verma@student.edu', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
-  { id: 'STU-4', name: 'Meera Nair', usn: '1ST24EC004', email: 'meera.nair@student.edu', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
-  { id: 'STU-5', name: 'Kabir Joshi', usn: '1ST24EC005', email: 'kabir.joshi@student.edu', department: 'Electronics', batch: 'ECE-A', semester: 'Semester 3' },
-  { id: 'STU-6', name: 'Aarohi Iyer', usn: '1ST24CS001', email: 'aarohi.iyer@student.edu', department: 'Computer Science', batch: 'CSE-A', semester: 'Semester 3' },
-  { id: 'STU-7', name: 'Vivaan Patel', usn: '1ST24CS002', email: 'vivaan.patel@student.edu', department: 'Computer Science', batch: 'CSE-A', semester: 'Semester 3' }
+  { id: 'STU-1', name: 'Pranav Shah', usn: '1ST24EC001', email: 'pranav.shah@jcet.edu', department: 'Electronics', section: 'A', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-2', name: 'Ishita Desai', usn: '1ST24EC002', email: 'ishita.desai@jcet.edu', department: 'Electronics', section: 'A', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-3', name: 'Rohan Verma', usn: '1ST24EC003', email: 'rohan.verma@jcet.edu', department: 'Electronics', section: 'A', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-4', name: 'Meera Nair', usn: '1ST24EC004', email: 'meera.nair@jcet.edu', department: 'Electronics', section: 'A', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-5', name: 'Kabir Joshi', usn: '1ST24EC005', email: 'kabir.joshi@jcet.edu', department: 'Electronics', section: 'A', batch: 'ECE-A', semester: 'Semester 3' },
+  { id: 'STU-6', name: 'Aarohi Iyer', usn: '1ST24CS001', email: 'aarohi.iyer@jcet.edu', department: 'Computer Science', section: 'A', batch: 'CSE-A', semester: 'Semester 3' },
+  { id: 'STU-7', name: 'Vivaan Patel', usn: '1ST24CS002', email: 'vivaan.patel@jcet.edu', department: 'Computer Science', section: 'A', batch: 'CSE-A', semester: 'Semester 3' }
 ];
 
 const ATTENDANCE_STATUSES = ['Present', 'Absent', 'On Duty'];
@@ -639,7 +638,7 @@ const seedNotifications = [
     description: 'Your Analog Electronics (EC304) attendance is 50%, below the 75% threshold.',
     timestamp: '2026-12-11T16:00:00.000Z',
     targetRoles: ['Student'],
-    targetEmails: ['student@smarttime.com'],
+    targetEmails: ['pranav.shah@jcet.edu'],
     targetBatch: 'ECE-A',
     targetDepartment: 'Electronics',
     readBy: []
@@ -989,7 +988,7 @@ const seedTasks = [
     subjectCode: 'EC301',
     subjectName: 'Digital Electronics',
     facultyName: 'Dr. Ananya Rao',
-    facultyEmail: 'faculty@smarttime.com',
+    facultyEmail: 'ananya.rao@jcet.edu',
     deadline: '2026-12-10',
     progress: 70,
     status: 'In Progress',
@@ -1010,7 +1009,7 @@ const seedTasks = [
     subjectCode: 'EC304',
     subjectName: 'Analog Electronics',
     facultyName: 'Dr. Ananya Rao',
-    facultyEmail: 'faculty@smarttime.com',
+    facultyEmail: 'ananya.rao@jcet.edu',
     deadline: '2026-12-18',
     progress: 45,
     status: 'In Progress',
@@ -1071,9 +1070,9 @@ const seedLostFoundReports = [
     location: 'Block B · Room 105',
     date: '2026-12-10',
     reporterName: 'Dr. Ananya Rao',
-    reporterEmail: 'faculty@smarttime.com',
+    reporterEmail: 'ananya.rao@jcet.edu',
     reporterRole: 'Faculty',
-    privateContact: 'faculty@smarttime.com · Block A Cabin 12',
+    privateContact: 'ananya.rao@jcet.edu · Block A Cabin 12',
     safeContactNote: 'Verified via SmartTime Campus Desk',
     photoDataUrl: '',
     photoName: '',
@@ -1091,9 +1090,9 @@ const seedLostFoundReports = [
     location: 'Computer Lab 02',
     date: '2026-12-11',
     reporterName: 'Pranav Shah',
-    reporterEmail: 'student@smarttime.com',
+    reporterEmail: 'pranav.shah@jcet.edu',
     reporterRole: 'Student',
-    privateContact: 'student@smarttime.com',
+    privateContact: 'pranav.shah@jcet.edu',
     safeContactNote: 'Contact via SmartTime Claim Process',
     photoDataUrl: '',
     photoName: '',
@@ -2587,18 +2586,13 @@ function computeRequiredInvigilators(studentCount, studentsPerInvigilator = DEFA
 function getAvailableFacultyRoster(peopleList = []) {
   const facultyOnly = peopleList.filter(p => p && p.type === 'Faculty');
   return facultyOnly.map(p => {
-    const demoMatch = DEMO_USERS.find(
-      u => u.role === 'Faculty' && u.name.toLowerCase() === String(p.name || '').toLowerCase()
-    );
-    const emails = Array.from(
-      new Set([p.email, demoMatch?.email].filter(Boolean).map(e => String(e).trim()))
-    );
+    const cleanEmail = String(p.email || '').trim();
     return {
-      id: `FAC-${p.id}`,
+      id: p.facultyId || `FAC-${p.id}`,
       personId: p.id,
       name: p.name,
-      email: emails[0] || '',
-      allEmails: emails,
+      email: cleanEmail,
+      allEmails: cleanEmail ? [cleanEmail] : [],
       department: p.department || 'General',
       status: p.status || 'Active',
       isAvailable: String(p.status || 'Active').toLowerCase() === 'active'
@@ -3105,15 +3099,24 @@ function assignManualInvigilatorAction({
 
 function validateStoredSession(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const matched = DEMO_USERS.find(
-    u => u.email.toLowerCase() === String(raw.email || '').toLowerCase() && u.role === raw.role
-  );
-  if (!matched) return null;
+  if (raw.authProvider !== 'supabase') return null;
+  if (!['Student', 'Faculty', 'Admin'].includes(raw.role)) return null;
+  if (!isValidEmail(raw.email)) return null;
+  if (raw.status && String(raw.status).toLowerCase() !== 'active') return null;
   return {
-    name: matched.name,
-    role: matched.role,
-    initials: matched.initials,
-    email: matched.email
+    id: raw.id,
+    name: String(raw.name || raw.email.split('@')[0]),
+    role: raw.role,
+    initials: raw.initials || String(raw.name || 'ST').slice(0, 2).toUpperCase(),
+    email: raw.email,
+    department: raw.department || '',
+    semester: raw.semester || '',
+    section: raw.section || '',
+    batch: raw.batch || '',
+    usn: raw.usn || '',
+    facultyId: raw.facultyId || '',
+    status: raw.status || 'Active',
+    authProvider: 'supabase'
   };
 }
 
@@ -3158,7 +3161,7 @@ function isValidCodeId(value) {
   return /^[A-Za-z0-9-]{4,20}$/.test(value);
 }
 
-function verifyPortalCredentials(portalKey, identifier, password) {
+function validatePortalInputs(portalKey, identifier, password) {
   const config = PORTAL_CONFIG[portalKey];
   if (!config) return { ok: false, error: 'Invalid login portal selected.' };
 
@@ -3187,33 +3190,7 @@ function verifyPortalCredentials(portalKey, identifier, password) {
     return { ok: false, field: 'password', error: 'Password must be at least 6 characters.' };
   }
 
-  const lower = trimmedId.toLowerCase();
-  const found = DEMO_USERS.find((u) => {
-    if (u.email.toLowerCase() === lower) return true;
-    if (config.role === 'Student' && u.usn && u.usn.toLowerCase() === lower) return true;
-    if (config.role === 'Faculty' && u.facultyId && u.facultyId.toLowerCase() === lower) return true;
-    return false;
-  });
-
-  if (!found) {
-    return { ok: false, error: `Invalid ${config.role.toLowerCase()} credentials. Please check your details and try again.` };
-  }
-
-  if (found.role !== config.role) {
-    return {
-      ok: false,
-      error: `Access denied: this account is not authorized for ${config.loginHeading}. Please use the ${found.role} Portal.`
-    };
-  }
-
-  if (found.password !== password) {
-    return { ok: false, field: 'password', error: 'Incorrect password. Please try again.' };
-  }
-
-  return {
-    ok: true,
-    user: { name: found.name, role: found.role, initials: found.initials, email: found.email }
-  };
+  return { ok: true, trimmedId };
 }
 
 function App() {
@@ -3226,7 +3203,11 @@ function App() {
   });
   const [people, setPeople] = useState(seedPeople);
   const [subjects, setSubjects] = useState(seedSubjects);
-  const [students] = useState(seedStudents);
+  const [students, setStudents] = useState(seedStudents);
+  const [profiles, setProfiles] = useState([]);
+  const [facultyInvitations, setFacultyInvitations] = useState([]);
+  const [authInitializing, setAuthInitializing] = useState(() => Boolean(supabase));
+  const [passwordRecoveryOpen, setPasswordRecoveryOpen] = useState(false);
   const [attendanceRecords, setAttendanceRecords] = useState(() => {
     try {
       const saved = localStorage.getItem('smarttime-attendance');
@@ -3326,6 +3307,19 @@ function App() {
   });
   const [invigilationPreview, setInvigilationPreview] = useState(null);
   const [examAllocating, setExamAllocating] = useState(false);
+  const [dbStatus, setDbStatus] = useState(() => {
+    const envCheck = getSupabaseEnvStatus();
+    return {
+      configured: envCheck.configured,
+      schemaReady: false,
+      loading: false,
+      syncing: false,
+      migrating: false,
+      error: '',
+      tablesStatus: {},
+      lastSyncedAt: null
+    };
+  });
   const [query, setQuery] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [classModal, setClassModal] = useState(null);
@@ -3377,6 +3371,10 @@ function App() {
       return;
     }
 
+    if (authInitializing) {
+      return;
+    }
+
     if (!user) {
       if (route.view === 'dashboard') {
         const portalKey = route.targetRole.toLowerCase();
@@ -3407,7 +3405,7 @@ function App() {
       navigatePath(expectedDashboard, true);
       notify(`Access restricted: redirected to your ${verified.role} dashboard.`);
     }
-  }, [pathname, user]);
+  }, [pathname, user, authInitializing]);
 
   // Guard active section against unauthorized state manipulation
   useEffect(() => {
@@ -3420,31 +3418,378 @@ function App() {
     }
   }, [active, user]);
 
-  const authenticatePortal = (portalKey, identifier, password, rememberMe) => {
-    const result = verifyPortalCredentials(portalKey, identifier, password);
-    if (!result.ok) return result;
+  const hydrateFromSupabase = async (activeUser) => {
+    if (!supabase || !activeUser) return;
+    setDbStatus(prev => ({ ...prev, loading: true, error: '' }));
+    const res = await loadSmartTimeDatabaseWorkspace({ role: activeUser.role });
+    if (!res.configured) {
+      setDbStatus(prev => ({ ...prev, configured: false, loading: false, error: res.errors[0] || '' }));
+      return;
+    }
+    if (res.schemaReady && res.mapped) {
+      const m = res.mapped;
+      if (m.profiles) setProfiles(m.profiles);
+      if (m.facultyInvitations) setFacultyInvitations(m.facultyInvitations);
+      if (m.people?.length) setPeople(m.people);
+      if (m.subjects?.length) setSubjects(m.subjects);
+      if (m.students?.length) setStudents(m.students);
+      if (m.events?.length) persistEvents(m.events);
+      if (m.attendanceRecords?.length) persistAttendance(m.attendanceRecords);
+      if (m.announcements?.length) persistAnnouncements(m.announcements);
+      if (m.notifications?.length) persistNotifications(m.notifications);
+      if (m.tasks?.length) persistTasks(m.tasks);
+      if (m.lostFoundReports?.length) persistLostFoundReports(m.lostFoundReports);
+      if (m.lostFoundClaims?.length) persistLostFoundClaims(m.lostFoundClaims);
+      if (m.examHalls?.length) persistExamHalls(m.examHalls);
+      if (m.exams?.length) persistExams(m.exams);
+      if (m.examAllocations?.length) persistExamAllocations(m.examAllocations);
+      if (m.invigilationAssignments?.length) persistInvigilation(m.invigilationAssignments);
+      if (m.invigilationHistory?.length) {
+        setInvigilationHistory(m.invigilationHistory);
+        localStorage.setItem('smarttime-invigilation-history', JSON.stringify(m.invigilationHistory));
+      }
+      if (m.invigilatorRatio) {
+        const rNum = Number(m.invigilatorRatio);
+        if (Number.isFinite(rNum) && rNum > 0) {
+          setInvigilatorRatio(rNum);
+          localStorage.setItem('smarttime-invigilation-ratio', String(rNum));
+        }
+      }
+    }
+    setDbStatus(prev => ({
+      ...prev,
+      configured: true,
+      schemaReady: Boolean(res.schemaReady),
+      loading: false,
+      error: res.schemaReady
+        ? (res.errors.length ? res.errors.join(' | ') : '')
+        : 'Supabase environment connected. Run SQL migration scripts to initialize database tables.',
+      tablesStatus: res.tablesStatus || {},
+      lastSyncedAt: res.schemaReady ? new Date().toISOString() : prev.lastSyncedAt
+    }));
+  };
 
-    const safe = result.user;
-    localStorage.removeItem('smarttime-user');
-    sessionStorage.removeItem('smarttime-user');
-    if (rememberMe) {
-      localStorage.setItem('smarttime-user', JSON.stringify(safe));
+  useEffect(() => {
+    if (!supabase) {
+      setAuthInitializing(false);
+      return undefined;
+    }
+    let mounted = true;
+    const persistSessionProfile = (profile) => {
+      const hadLocal = Boolean(localStorage.getItem('smarttime-user'));
+      localStorage.removeItem('smarttime-user');
+      sessionStorage.removeItem('smarttime-user');
+      if (hadLocal) localStorage.setItem('smarttime-user', JSON.stringify(profile));
+      else sessionStorage.setItem('smarttime-user', JSON.stringify(profile));
+    };
+    verifySupabaseSession()
+      .then(async (res) => {
+        if (!mounted) return;
+        if (res.ok && res.session?.user) {
+          const profileRes = await fetchProfileForAuthUser(res.session.user);
+          if (!mounted) return;
+          if (profileRes.ok && profileRes.profile) {
+            setUser(profileRes.profile);
+            persistSessionProfile(profileRes.profile);
+            hydrateFromSupabase(profileRes.profile);
+          } else {
+            localStorage.removeItem('smarttime-user');
+            sessionStorage.removeItem('smarttime-user');
+            setUser(null);
+            await signOutSupabase();
+            if (profileRes.error) notify(profileRes.error);
+          }
+        } else {
+          localStorage.removeItem('smarttime-user');
+          sessionStorage.removeItem('smarttime-user');
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (mounted) setAuthInitializing(false);
+      });
+    const { data: authSub } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryOpen(true);
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        localStorage.removeItem('smarttime-user');
+        sessionStorage.removeItem('smarttime-user');
+        setUser(null);
+        return;
+      }
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') && session?.user) {
+        const profileRes = await fetchProfileForAuthUser(session.user);
+        if (!mounted) return;
+        if (profileRes.ok && profileRes.profile) {
+          setUser(profileRes.profile);
+          persistSessionProfile(profileRes.profile);
+          hydrateFromSupabase(profileRes.profile);
+        }
+      }
+    });
+    return () => {
+      mounted = false;
+      authSub?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  const syncDbWrite = (opPromise) => {
+    if (!supabase || user?.authProvider !== 'supabase' || !dbStatus.schemaReady) return;
+    setDbStatus(prev => ({ ...prev, syncing: true }));
+    Promise.resolve(opPromise)
+      .then((res) => {
+        if (res && res.ok === false && res.error) {
+          setDbStatus(prev => ({ ...prev, syncing: false, error: res.error }));
+          notify(`Database sync warning: ${res.error}`);
+        } else {
+          setDbStatus(prev => ({ ...prev, syncing: false, error: '', lastSyncedAt: new Date().toISOString() }));
+        }
+      })
+      .catch((err) => {
+        const msg = err?.message || 'Database write error.';
+        setDbStatus(prev => ({ ...prev, syncing: false, error: msg }));
+      });
+  };
+
+  const handleMigrateLocalToSupabase = async () => {
+    const verified = validateStoredSession(user);
+    if (!verified || verified.role !== 'Admin') {
+      notify('Only an Admin can migrate data to Supabase.');
+      return;
+    }
+    if (verified.authProvider !== 'supabase') {
+      notify('Sign in with your Supabase Admin account first so RLS allows database inserts.');
+      return;
+    }
+    setDbStatus(prev => ({ ...prev, migrating: true, error: '' }));
+    const res = await migrateLocalDataToSupabase({
+      snapshot: {
+        people,
+        subjects,
+        students,
+        events,
+        attendanceRecords,
+        announcements,
+        notifications,
+        tasks,
+        lostFoundReports,
+        lostFoundClaims,
+        examHalls,
+        exams,
+        examAllocations,
+        invigilationAssignments,
+        invigilationHistory,
+        invigilatorRatio
+      },
+      actorUser: verified
+    });
+    setDbStatus(prev => ({
+      ...prev,
+      migrating: false,
+      schemaReady: res.ok ? true : prev.schemaReady,
+      error: res.error || ''
+    }));
+    if (res.ok) {
+      await hydrateFromSupabase(verified);
+      notify('Migrated existing SmartTime data to Supabase cleanly (localStorage preserved).');
     } else {
-      sessionStorage.setItem('smarttime-user', JSON.stringify(safe));
+      notify(`Migration incomplete: ${res.error}`);
+    }
+  };
+
+  const authenticatePortal = async (portalKey, identifier, password, rememberMe) => {
+    const config = PORTAL_CONFIG[portalKey];
+    if (!config) return { ok: false, error: 'Invalid login portal requested.' };
+
+    const validation = validatePortalInputs(portalKey, identifier, password);
+    if (!validation.ok) return validation;
+
+    if (!supabase) {
+      return {
+        ok: false,
+        error: 'Supabase Authentication is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.'
+      };
     }
 
-    setUser(safe);
+    const supaRes = await signInWithSupabasePortal({
+      portalRole: config.role,
+      identifier: validation.trimmedId,
+      password
+    });
+
+    if (!supaRes.ok || !supaRes.user) {
+      return {
+        ok: false,
+        field: supaRes.field,
+        error: supaRes.error || `Unable to sign in to ${config.loginHeading}.`
+      };
+    }
+
+    localStorage.removeItem('smarttime-user');
+    sessionStorage.removeItem('smarttime-user');
+    if (rememberMe) localStorage.setItem('smarttime-user', JSON.stringify(supaRes.user));
+    else sessionStorage.setItem('smarttime-user', JSON.stringify(supaRes.user));
+
+    setUser(supaRes.user);
     setActive('Overview');
     setShowAdd(false);
     setClassModal(null);
     setTimetableEditMode(false);
     setQuery('');
-    navigatePath(ROLE_PATHS[safe.role], false);
-    notify(`Signed in as ${safe.name} (${safe.role}).`);
+    navigatePath(ROLE_PATHS[supaRes.user.role], false);
+    notify(`Signed in as ${supaRes.user.name} (${supaRes.user.role}).`);
+    hydrateFromSupabase(supaRes.user);
     return { ok: true };
   };
 
+  const registerPortalAccount = async (portalKey, payload) => {
+    const config = PORTAL_CONFIG[portalKey];
+    if (!config || config.role !== 'Student') {
+      return {
+        ok: false,
+        error: config?.role === 'Faculty'
+          ? 'Faculty accounts are created by the JCET Administrator.'
+          : 'Public Administrator registration is not allowed.'
+      };
+    }
+    const res = await signUpStudentWithSupabase({ portalRole: 'Student', ...payload });
+    if (res.ok && res.user) {
+      const cleanDept = String(payload.department || 'Electronics').trim();
+      const cleanBatch = String(payload.batch || 'ECE-A').trim().toUpperCase();
+      const cleanSec = String(payload.section || 'A').trim().toUpperCase();
+      const cleanUsn = String(payload.usn || '').trim().toUpperCase();
+      const cleanEmail = String(payload.email || '').trim().toLowerCase();
+      const cleanName = String(payload.fullName || '').trim();
+      const cleanSem = String(payload.semester || 'Semester 3').trim();
+      setStudents(prev => (
+        prev.some(s => s.email?.toLowerCase() === cleanEmail || (cleanUsn && s.usn?.toLowerCase() === cleanUsn.toLowerCase()))
+          ? prev
+          : [...prev, { id: `STU-${res.user.id || Date.now()}`, name: cleanName, usn: cleanUsn, email: cleanEmail, department: cleanDept, section: cleanSec, batch: cleanBatch, semester: cleanSem }]
+      ));
+    }
+    if (res.ok && res.signedInProfile) {
+      localStorage.removeItem('smarttime-user');
+      sessionStorage.removeItem('smarttime-user');
+      localStorage.setItem('smarttime-user', JSON.stringify(res.signedInProfile));
+      setUser(res.signedInProfile);
+      setActive('Overview');
+      setShowAdd(false);
+      setClassModal(null);
+      setTimetableEditMode(false);
+      setQuery('');
+      navigatePath(ROLE_PATHS.Student, false);
+      notify(`Student account created and signed in as ${res.signedInProfile.name}.`);
+      hydrateFromSupabase(res.signedInProfile);
+    }
+    return res;
+  };
+
+  const resetPortalPassword = async (portalKey, identifier) => {
+    const config = PORTAL_CONFIG[portalKey];
+    if (!config) return { ok: false, error: 'Invalid login portal selected.' };
+    if (!String(identifier || '').trim()) {
+      return { ok: false, field: 'identifier', error: `Enter your ${config.identifierLabel.toLowerCase()} first, then click Forgot password.` };
+    }
+    return requestSupabasePasswordReset({ portalRole: config.role, identifier });
+  };
+
+  const completePasswordRecovery = async (newPassword) => {
+    const res = await updateSupabasePassword(newPassword);
+    if (res.ok) {
+      setPasswordRecoveryOpen(false);
+      notify('Password updated successfully in Supabase Auth.');
+    }
+    return res;
+  };
+
+  const adminProvisionAccount = async (payload) => {
+    const verified = validateStoredSession(user);
+    if (!verified || verified.role !== 'Admin') {
+      return { ok: false, error: 'Permission denied: only administrators can create Faculty or Student accounts.' };
+    }
+    const res = await adminProvisionAccountWithSupabase({
+      actorUser: verified,
+      ...payload
+    });
+    if (!res.ok) return res;
+
+    const cleanName = String(payload.fullName || '').trim();
+    const cleanEmail = String(payload.email || '').trim().toLowerCase();
+    const cleanDept = String(payload.department || 'Electronics').trim();
+    const cleanCode = String(payload.codeId || '').trim().toUpperCase();
+    const personEntry = {
+      id: makeUniqueId('PER'),
+      name: cleanName,
+      email: cleanEmail,
+      type: payload.accountRole,
+      facultyId: payload.accountRole === 'Faculty' ? cleanCode : '',
+      department: payload.accountRole === 'Faculty' ? cleanDept : `${cleanDept} · ${payload.semester || 'Semester 3'}`,
+      status: 'Active'
+    };
+    setPeople(prev => (
+      prev.some(p => p.email?.toLowerCase() === cleanEmail)
+        ? prev
+        : [...prev, personEntry]
+    ));
+    syncDbWrite(upsertRows('directory_people', [dbMappers.personToDb(personEntry)], 'id'));
+
+    if (payload.accountRole === 'Student') {
+      const stuEntry = {
+        id: makeUniqueId('STU'),
+        name: cleanName,
+        usn: cleanCode,
+        email: cleanEmail,
+        department: cleanDept,
+        section: String(payload.section || 'A').trim().toUpperCase(),
+        batch: String(payload.batch || 'ECE-A').trim().toUpperCase(),
+        semester: payload.semester || 'Semester 3'
+      };
+      setStudents(prev => (
+        prev.some(s => s.email?.toLowerCase() === cleanEmail) ? prev : [...prev, stuEntry]
+      ));
+    }
+
+    await hydrateFromSupabase(verified);
+    notify(
+      res.needsEmailConfirmation
+        ? `${payload.accountRole} account invited for ${cleanEmail} (confirmation email sent).`
+        : `${payload.accountRole} account created cleanly for ${cleanEmail}.`
+    );
+    return res;
+  };
+
+  const adminToggleProfileStatus = async (profileRow) => {
+    if (!requireAdminRole('update account status')) return;
+    const verified = validateStoredSession(user);
+    if (!profileRow?.id) return;
+    if (verified && profileRow.email?.toLowerCase() === verified.email.toLowerCase()) {
+      notify('You cannot deactivate your own active Admin account.');
+      return;
+    }
+    const nextStatus = String(profileRow.status || 'Active') === 'Active' ? 'Inactive' : 'Active';
+    const res = await updateRow('profiles', profileRow.id, { status: nextStatus }, 'id');
+    if (res.ok) {
+      setProfiles(prev => prev.map(p => (p.id === profileRow.id ? { ...p, status: nextStatus } : p)));
+      notify(`${profileRow.name} (${profileRow.role}) marked ${nextStatus}.`);
+    } else {
+      notify(res.error || 'Unable to update account status.');
+    }
+  };
+
+  const adminSendPasswordReset = async (profileRow) => {
+    if (!requireAdminRole('send password reset links')) return;
+    const res = await requestSupabasePasswordReset({
+      portalRole: profileRow.role,
+      identifier: profileRow.email
+    });
+    notify(res.ok ? res.message : res.error || 'Unable to send password reset email.');
+  };
+
   const logout = () => {
+    signOutSupabase();
     localStorage.removeItem('smarttime-user');
     sessionStorage.removeItem('smarttime-user');
     setUser(null);
@@ -3544,6 +3889,7 @@ function App() {
     const clean = Math.max(1, Math.min(200, Math.round(Number(nextRatio) || DEFAULT_STUDENTS_PER_INVIGILATOR)));
     setInvigilatorRatio(clean);
     localStorage.setItem('smarttime-invigilation-ratio', String(clean));
+    syncDbWrite(upsertRows('app_settings', [{ key: 'invigilator_ratio', value: clean }], 'key'));
     notify(`Invigilator ratio updated to 1 invigilator per ${clean} students.`);
   };
 
@@ -3558,6 +3904,7 @@ function App() {
       localStorage.setItem('smarttime-invigilation-history', JSON.stringify(next));
       return next;
     });
+    syncDbWrite(upsertRows('invigilation_history', [dbMappers.invigHistoryToDb(item)], 'id'));
   };
 
   const pushNotifications = (newItems) => {
@@ -3567,6 +3914,7 @@ function App() {
       localStorage.setItem('smarttime-notifications', JSON.stringify(next));
       return next;
     });
+    syncDbWrite(upsertRows('notifications', newItems.map(dbMappers.notificationToDb), 'id'));
   };
 
   // Automatic deduplicated overdue task alerts (fires only when new overdue tasks lack an alert)
@@ -3600,6 +3948,11 @@ function App() {
       }));
     });
     saveEvents(generated);
+    syncDbWrite(
+      deleteWhere('timetable_events', { batch: 'ECE-A' }).then(() =>
+        upsertRows('timetable_events', generated.map(dbMappers.eventToDb), 'id')
+      )
+    );
     pushNotifications([
       createNotificationRecord({
         dedupeKey: `tt-gen-${Date.now()}`,
@@ -3615,7 +3968,9 @@ function App() {
 
   const addPerson = (person) => {
     if (!requireAdminRole('add people')) return;
-    setPeople(p => [...p, { ...person, id: Date.now(), status: 'Active' }]);
+    const created = { ...person, id: makeUniqueId('PER'), status: 'Active' };
+    setPeople(p => [...p, created]);
+    syncDbWrite(upsertRows('directory_people', [dbMappers.personToDb(created)], 'id'));
     setShowAdd(false);
     notify('Record added successfully.');
   };
@@ -3623,12 +3978,15 @@ function App() {
   const deletePerson = (id) => {
     if (!requireAdminRole('remove people')) return;
     setPeople(p => p.filter(x => x.id !== id));
+    syncDbWrite(deleteRow('directory_people', String(id), 'id'));
     notify('Record removed.');
   };
 
   const addSubject = (subject) => {
     if (!requireAdminRole('add subjects')) return;
-    setSubjects(s => [...s, { ...subject, id: Date.now() }]);
+    const created = { ...subject, id: makeUniqueId('SUB') };
+    setSubjects(s => [...s, created]);
+    syncDbWrite(upsertRows('subjects', [dbMappers.subjectToDb(created)], 'id'));
     setShowAdd(false);
     notify('Subject added successfully.');
   };
@@ -3646,6 +4004,7 @@ function App() {
       : [...events, result.event];
 
     persistEvents(next);
+    syncDbWrite(upsertRows('timetable_events', [dbMappers.eventToDb(result.event)], 'id'));
     setClassModal(null);
     setShowAdd(false);
 
@@ -3693,6 +4052,7 @@ function App() {
       return false;
     }
     persistEvents(events.filter(e => e.id !== id));
+    syncDbWrite(deleteRow('timetable_events', String(id), 'id'));
     if (classModal?.event?.id === id) setClassModal(null);
     pushNotifications([
       createNotificationRecord({
@@ -3724,6 +4084,12 @@ function App() {
     if (!res.ok) return res;
 
     persistAttendance(res.nextRecords);
+    const affectedRecords = res.nextRecords.filter(
+      r => r.subjectCode === subjectCode && r.batch === batch && r.date === date
+    );
+    if (affectedRecords.length > 0) {
+      syncDbWrite(upsertRows('attendance_records', affectedRecords.map(dbMappers.attendanceToDb), 'id'));
+    }
 
     // Generate attendance shortage warnings (< 75%) only for affected students
     const warnings = [];
@@ -3790,6 +4156,7 @@ function App() {
     if (!res.ok) return res;
 
     persistAnnouncements(res.nextList);
+    syncDbWrite(upsertRows('announcements', [dbMappers.announcementToDb(res.announcement)], 'id'));
 
     if (res.announcement.status === 'Published') {
       const ann = res.announcement;
@@ -3828,6 +4195,7 @@ function App() {
       return false;
     }
     persistAnnouncements(announcements.filter(a => a.id !== id));
+    syncDbWrite(deleteRow('announcements', String(id), 'id'));
     notify('Announcement deleted.');
     return true;
   };
@@ -3855,6 +4223,8 @@ function App() {
       return { ...a, readBy: [...readBy, verified.email] };
     });
     persistAnnouncements(next);
+    const updatedAnn = next.find(a => a.id === id);
+    if (updatedAnn) syncDbWrite(upsertRows('announcements', [dbMappers.announcementToDb(updatedAnn)], 'id'));
   };
 
   const markNotificationRead = (id) => {
@@ -3868,6 +4238,8 @@ function App() {
       return { ...n, readBy: [...readBy, verified.email] };
     });
     persistNotifications(next);
+    const updatedNotif = next.find(n => n.id === id);
+    if (updatedNotif) syncDbWrite(upsertRows('notifications', [dbMappers.notificationToDb(updatedNotif)], 'id'));
   };
 
   const markAllNotificationsRead = () => {
@@ -3881,6 +4253,10 @@ function App() {
       return { ...n, readBy: [...readBy, verified.email] };
     });
     persistNotifications(next);
+    const relevantUpdated = next.filter(n => isNotificationRelevant(n, verified, students));
+    if (relevantUpdated.length > 0) {
+      syncDbWrite(upsertRows('notifications', relevantUpdated.map(dbMappers.notificationToDb), 'id'));
+    }
     notify('All notifications marked as read.');
   };
 
@@ -3962,6 +4338,7 @@ function App() {
     }
 
     persistEvents(verifiedPlan.nextEvents);
+    syncDbWrite(upsertRows('timetable_events', verifiedPlan.nextEvents.map(dbMappers.eventToDb), 'id'));
     const remaining = findConflicts(verifiedPlan.nextEvents);
     setResolutionPreview(null);
     setActive('Timetable');
@@ -3997,6 +4374,7 @@ function App() {
     if (!res.ok) return res;
 
     persistTasks(res.nextTasks);
+    syncDbWrite(upsertRows('academic_tasks', [dbMappers.taskToDb(res.task)], 'id'));
 
     const extraAlerts = buildOverdueTaskNotifications([res.task], notifications);
     if (res.newlyCompleted) {
@@ -4033,6 +4411,7 @@ function App() {
         error: 'Storage limit reached while saving the photo. Please remove the image or use a smaller photo.'
       };
     }
+    syncDbWrite(upsertRows('lost_found_reports', [dbMappers.lfReportToDb(res.report)], 'id'));
 
     pushNotifications([
       createNotificationRecord({
@@ -4067,6 +4446,7 @@ function App() {
     }
 
     persistLostFoundReports(res.nextReports);
+    syncDbWrite(upsertRows('lost_found_reports', [dbMappers.lfReportToDb(res.report)], 'id'));
 
     const r = res.report;
     const notesToSend = [];
@@ -4122,6 +4502,7 @@ function App() {
       onConfirm: () => {
         persistLostFoundReports(lostFoundReports.filter(r => r.id !== report.id));
         persistLostFoundClaims(lostFoundClaims.filter(c => c.reportId !== report.id));
+        syncDbWrite(deleteRow('lost_found_reports', String(report.id), 'id'));
         setConfirmDialog(null);
         notify('Lost & Found report removed.');
       }
@@ -4142,6 +4523,12 @@ function App() {
 
     persistLostFoundReports(res.nextReports);
     persistLostFoundClaims(res.nextClaims);
+    syncDbWrite(
+      Promise.all([
+        upsertRows('lost_found_reports', [dbMappers.lfReportToDb(res.report)], 'id'),
+        upsertRows('lost_found_claims', [dbMappers.lfClaimToDb(res.claim)], 'id')
+      ]).then(([r1, r2]) => (r1.ok ? r2 : r1))
+    );
 
     pushNotifications([
       createNotificationRecord({
@@ -4181,6 +4568,12 @@ function App() {
 
     persistLostFoundClaims(res.nextClaims);
     persistLostFoundReports(res.nextReports);
+    syncDbWrite(
+      Promise.all([
+        upsertRows('lost_found_claims', [dbMappers.lfClaimToDb(res.claim)], 'id'),
+        res.report ? upsertRows('lost_found_reports', [dbMappers.lfReportToDb(res.report)], 'id') : Promise.resolve({ ok: true })
+      ]).then(([r1, r2]) => (r1.ok ? r2 : r1))
+    );
 
     const itemTitle = res.report?.itemName || 'Lost & Found item';
     const notes = [
@@ -4217,6 +4610,7 @@ function App() {
     const res = validateExamHall({ draft, existingHalls: examHalls, actorUser: verified });
     if (!res.ok) return res;
     persistExamHalls(res.nextHalls);
+    syncDbWrite(upsertRows('exam_halls', [dbMappers.examHallToDb(res.hall)], 'id'));
     notify(res.isEditing ? `Updated Hall ${res.hall.hallNumber}.` : `Added Examination Hall ${res.hall.hallNumber}.`);
     return res;
   };
@@ -4257,6 +4651,11 @@ function App() {
           }));
         }
         persistInvigilation(invigilationAssignments.filter(a => a.hallId !== hall.id));
+        syncDbWrite(
+          deleteWhere('exam_allocations', { hall_id: String(hall.id) })
+            .then(() => deleteWhere('exam_invigilation_assignments', { hall_id: String(hall.id) }))
+            .then(() => deleteRow('exam_halls', String(hall.id), 'id'))
+        );
         setConfirmDialog(null);
         notify(`Hall ${hall.hallNumber} removed.`);
       }
@@ -4290,6 +4689,16 @@ function App() {
 
     persistExamAllocations(nextAllocs);
     persistExams(finalExams);
+    syncDbWrite(
+      upsertRows('examinations', [dbMappers.examToDb(syncedExam)], 'id').then((r) => {
+        if (!r.ok) return r;
+        return deleteWhere('exam_allocations', { exam_id: String(syncedExam.id) }).then(() =>
+          allocsForThisExam.length > 0
+            ? upsertRows('exam_allocations', allocsForThisExam.map(dbMappers.examAllocToDb), 'id')
+            : { ok: true }
+        );
+      })
+    );
     notify(res.isEditing ? `Updated "${syncedExam.name}".` : `Scheduled examination "${syncedExam.name}".`);
     return { ...res, exam: syncedExam, nextExams: finalExams };
   };
@@ -4311,6 +4720,12 @@ function App() {
 
     persistExamAllocations(res.nextAllAllocations);
     persistExams(res.nextExams);
+    syncDbWrite(
+      Promise.all([
+        upsertRows('exam_allocations', [dbMappers.examAllocToDb(res.allocation)], 'id'),
+        upsertRows('examinations', [dbMappers.examToDb(res.exam)], 'id')
+      ]).then(([r1, r2]) => (r1.ok ? r2 : r1))
+    );
 
     const alloc = res.allocation;
     const stu = students.find(s => s.id === alloc.studentId);
@@ -4354,6 +4769,12 @@ function App() {
         }
         persistExamAllocations(res.nextAllAllocations);
         persistExams(res.nextExams);
+        syncDbWrite(
+          Promise.all([
+            deleteWhere('exam_allocations', { exam_id: String(exam.id), student_id: String(studentId) }),
+            upsertRows('examinations', [dbMappers.examToDb(res.exam)], 'id')
+          ]).then(([r1, r2]) => (r1.ok ? r2 : r1))
+        );
         notify(`Removed ${studentName}. Available hall seats recalculated.`);
       }
     });
@@ -4384,6 +4805,13 @@ function App() {
         }
         persistExamAllocations(res.nextAllAllocations);
         persistExams(res.nextExams);
+        syncDbWrite(
+          Promise.all([
+            upsertRows('examinations', [dbMappers.examToDb(res.exam)], 'id'),
+            isCancel ? deleteWhere('exam_allocations', { exam_id: String(exam.id) }) : Promise.resolve({ ok: true }),
+            isCancel ? deleteWhere('exam_invigilation_assignments', { exam_id: String(exam.id) }) : Promise.resolve({ ok: true })
+          ]).then(([r1]) => r1)
+        );
 
         const notes = [];
         if (isCancel && res.removedAllocations?.length > 0) {
@@ -4447,6 +4875,7 @@ function App() {
         persistExams(exams.filter(e => e.id !== exam.id));
         persistExamAllocations(examAllocations.filter(a => a.examId !== exam.id));
         persistInvigilation(invigilationAssignments.filter(a => a.examId !== exam.id));
+        syncDbWrite(deleteRow('examinations', String(exam.id), 'id'));
         setConfirmDialog(null);
         notify(`Deleted "${exam.name}".`);
       }
@@ -4489,6 +4918,14 @@ function App() {
 
       persistExamAllocations(res.nextAllAllocations);
       persistExams(res.nextExams);
+      syncDbWrite(
+        upsertRows('examinations', [dbMappers.examToDb(res.exam)], 'id').then((r) => {
+          if (!r.ok) return r;
+          return deleteWhere('exam_allocations', { exam_id: String(targetExam.id) }).then(() =>
+            upsertRows('exam_allocations', res.allocationsForExam.map(dbMappers.examAllocToDb), 'id')
+          );
+        })
+      );
 
       const runToken = makeUniqueId('alloc');
       const notes = [];
@@ -4587,6 +5024,15 @@ function App() {
     if (!planToApply?.ok) return { ok: false };
 
     persistInvigilation(planToApply.proposedAssignments);
+    syncDbWrite(
+      Promise.all(
+        planToApply.slotPreviews.map(s => deleteWhere('exam_invigilation_assignments', { exam_id: String(s.exam.id), hall_id: String(s.hall.id) }))
+      ).then(() =>
+        planToApply.proposedAssignments.length > 0
+          ? upsertRows('exam_invigilation_assignments', planToApply.proposedAssignments.map(dbMappers.invigToDb), 'id')
+          : { ok: true }
+      )
+    );
     setInvigilationPreview(null);
 
     const runToken = makeUniqueId('inv');
@@ -4649,6 +5095,7 @@ function App() {
     if (!res.ok) return res;
 
     persistInvigilation(res.nextAssignments);
+    syncDbWrite(upsertRows('exam_invigilation_assignments', [dbMappers.invigToDb(res.duty)], 'id'));
     const d = res.duty;
     const notes = [
       createNotificationRecord({
@@ -4697,6 +5144,7 @@ function App() {
       confirmLabel: 'Remove Duty',
       onConfirm: () => {
         persistInvigilation(invigilationAssignments.filter(a => a.id !== duty.id));
+        syncDbWrite(deleteRow('exam_invigilation_assignments', String(duty.id), 'id'));
         setConfirmDialog(null);
         pushNotifications([
           createNotificationRecord({
@@ -4724,11 +5172,38 @@ function App() {
   const route = parseRoute(pathname);
   const verifiedUser = validateStoredSession(user);
 
+  if (passwordRecoveryOpen) {
+    return (
+      <>
+        <PasswordResetModal
+          onSubmit={completePasswordRecovery}
+          onClose={() => setPasswordRecoveryOpen(false)}
+        />
+        {toast && <div className="toast"><CheckCircle2 size={17} />{toast}</div>}
+      </>
+    );
+  }
+
+  if (authInitializing && route.view === 'dashboard') {
+    return (
+      <div className="modal-backdrop" style={{ background: '#f8fafc' }} role="status" aria-live="polite">
+        <div className="modal exam-loading-modal">
+          <Loader2 size={28} className="spin-icon" />
+          <b>Verifying JCET Session...</b>
+          <p>Checking your authenticated Supabase profile and role permissions.</p>
+        </div>
+      </div>
+    );
+  }
+
   if (route.view === 'login' && PORTAL_CONFIG[route.portal]) {
     return (
       <PortalLoginPage
         config={PORTAL_CONFIG[route.portal]}
         onSubmit={(id, pwd, remember) => authenticatePortal(route.portal, id, pwd, remember)}
+        onRegister={route.portal === 'student' ? (payload) => registerPortalAccount(route.portal, payload) : null}
+        onResetPassword={(id) => resetPortalPassword(route.portal, id)}
+        supabaseConfigured={dbStatus.configured}
         onBack={() => navigatePath('/', false)}
       />
     );
@@ -4741,6 +5216,7 @@ function App() {
         activeUser={verifiedUser}
         onContinueDashboard={() => verifiedUser && navigatePath(ROLE_PATHS[verifiedUser.role], false)}
         onLogout={logout}
+        supabaseConfigured={dbStatus.configured}
       />
     );
   }
@@ -4832,7 +5308,20 @@ function App() {
   const activeLabel = nav.flatMap(g => g.items).find(i => i.name === safeActive)?.label || safeActive;
 
   const currentStudentProfile = isStudent
-    ? students.find(s => s.email.toLowerCase() === verifiedUser.email.toLowerCase()) || students[0]
+    ? students.find(
+        s =>
+          (verifiedUser.email && s.email?.toLowerCase() === verifiedUser.email.toLowerCase()) ||
+          (verifiedUser.usn && s.usn?.toLowerCase() === verifiedUser.usn.toLowerCase())
+      ) || {
+        id: verifiedUser.id || `STU-${verifiedUser.email}`,
+        name: verifiedUser.name,
+        usn: verifiedUser.usn || 'Unassigned',
+        email: verifiedUser.email,
+        department: verifiedUser.department || 'Electronics',
+        section: verifiedUser.section || 'A',
+        batch: verifiedUser.batch || 'ECE-A',
+        semester: verifiedUser.semester || 'Semester 3'
+      }
     : null;
 
   const filteredEvents = events.filter(e =>
@@ -4908,6 +5397,21 @@ function App() {
             <div className="breadcrumb">{verifiedUser.role} Workspace <span>/</span> <b>{activeLabel}</b></div>
           </div>
           <div className="top-actions">
+            {dbStatus.configured && (
+              <span
+                className={`soft-badge ${verifiedUser.authProvider === 'supabase' && dbStatus.schemaReady ? 'good' : ''}`}
+                title={dbStatus.error || (dbStatus.schemaReady ? 'Connected to Supabase PostgreSQL' : 'Supabase configured')}
+              >
+                <Database size={12} />
+                {dbStatus.loading || dbStatus.syncing
+                  ? 'Syncing...'
+                  : verifiedUser.authProvider === 'supabase' && dbStatus.schemaReady
+                    ? 'Supabase Live'
+                    : verifiedUser.authProvider === 'supabase'
+                      ? 'SQL Setup Pending'
+                      : 'Session Unverified'}
+              </span>
+            )}
             <div className="searchbox">
               <Search size={16} />
               <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search anything..." />
@@ -5064,7 +5568,18 @@ function App() {
             <Builder events={events} generate={generate} conflicts={conflicts} setActive={selectSection} />
           )}
           {safeActive === 'People' && isAdmin && (
-            <People people={people} query={query} onAdd={openAddModal} onDelete={deletePerson} />
+            <People
+              people={people}
+              profiles={profiles}
+              facultyInvitations={facultyInvitations}
+              currentAdminEmail={verifiedUser.email}
+              query={query}
+              onAdd={openAddModal}
+              onDelete={deletePerson}
+              onProvisionAccount={adminProvisionAccount}
+              onToggleProfileStatus={adminToggleProfileStatus}
+              onSendResetEmail={adminSendPasswordReset}
+            />
           )}
           {safeActive === 'Subjects' && (isAdmin || verifiedUser.role === 'Faculty') && (
             <Subjects subjects={filteredSubjects} query={query} onAdd={openAddModal} isAdmin={isAdmin} user={verifiedUser} />
@@ -5203,7 +5718,16 @@ function App() {
               examAllocations={examAllocations}
             />
           )}
-          {safeActive === 'Reports' && isAdmin && <Reports events={events} conflicts={conflicts} />}
+          {safeActive === 'Reports' && isAdmin && (
+            <Reports
+              events={events}
+              conflicts={conflicts}
+              dbStatus={dbStatus}
+              user={verifiedUser}
+              onRefreshDb={() => hydrateFromSupabase(verifiedUser)}
+              onMigrateToSupabase={handleMigrateLocalToSupabase}
+            />
+          )}
         </div>
       </main>
       {examAllocating && (
@@ -5261,7 +5785,7 @@ function App() {
   );
 }
 
-function RoleLandingPage({ onSelectPortal, activeUser, onContinueDashboard, onLogout }) {
+function RoleLandingPage({ onSelectPortal, activeUser, onContinueDashboard, onLogout, supabaseConfigured }) {
   const portals = [PORTAL_CONFIG.student, PORTAL_CONFIG.faculty, PORTAL_CONFIG.admin];
 
   return (
@@ -5365,48 +5889,109 @@ function RoleLandingPage({ onSelectPortal, activeUser, onContinueDashboard, onLo
 
       <footer className="portal-footer">
         <span>© 2026 SmartTime · Jain College of Engineering and Technology (JCET).</span>
-        <span>Frontend demo environment · Role-verified sessions</span>
+        <span>{supabaseConfigured ? 'Supabase Auth · Role-verified sessions' : 'Configure Supabase Auth environment to sign in'}</span>
       </footer>
     </div>
   );
 }
 
-function PortalLoginPage({ config, onSubmit, onBack }) {
+function PortalLoginPage({ config, onSubmit, onRegister, onResetPassword, supabaseConfigured, onBack }) {
+  const [mode, setMode] = useState('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [department, setDepartment] = useState('Electronics');
+  const [semester, setSemester] = useState('Semester 3');
+  const [section, setSection] = useState('A');
+  const [batch, setBatch] = useState('ECE-A');
+  const [usn, setUsn] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [fieldError, setFieldError] = useState('');
 
   useEffect(() => {
+    setMode('login');
     setIdentifier('');
     setPassword('');
+    setFullName('');
+    setSection('A');
+    setBatch('ECE-A');
+    setUsn('');
     setShowPassword(false);
     setRememberMe(true);
+    setSubmitting(false);
+    setResetting(false);
     setError('');
+    setNotice('');
     setFieldError('');
   }, [config.key]);
 
   const Icon = config.icon;
+  const canSelfRegister = Boolean(onRegister) && config.key === 'student';
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const res = onSubmit(identifier, password, rememberMe);
-    if (!res.ok) {
-      setError(res.error || 'Unable to sign in.');
-      setFieldError(res.field || '');
-    } else {
-      setError('');
-      setFieldError('');
+    setError('');
+    setNotice('');
+    setFieldError('');
+    setSubmitting(true);
+    try {
+      if (mode === 'signup' && canSelfRegister) {
+        const res = await onRegister({
+          fullName,
+          email: identifier,
+          password,
+          department,
+          semester,
+          section,
+          batch,
+          usn
+        });
+        if (!res?.ok) {
+          setError(res?.error || 'Unable to register student account.');
+        } else {
+          setNotice(
+            res.needsEmailConfirmation
+              ? 'Account created! Confirm your email link from Supabase, then sign in here.'
+              : 'Student account created successfully! Click Login to access your Student dashboard.'
+          );
+          setPassword('');
+          setMode('login');
+        }
+      } else {
+        const res = await onSubmit(identifier, password, rememberMe);
+        if (!res?.ok) {
+          setError(res?.error || 'Unable to sign in.');
+          setFieldError(res?.field || '');
+        }
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const fillDemo = () => {
-    setIdentifier(config.demoPrimary);
-    setPassword(config.demoPassword);
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
     setError('');
+    setNotice('');
     setFieldError('');
+    if (!onResetPassword) return;
+    setResetting(true);
+    try {
+      const res = await onResetPassword(identifier);
+      if (!res?.ok) {
+        setError(res?.error || 'Unable to send password reset email.');
+        if (res?.field) setFieldError(res.field);
+      } else {
+        setNotice(res.message || 'Password reset link sent to your email.');
+      }
+    } finally {
+      setResetting(false);
+    }
   };
 
   return (
@@ -5459,20 +6044,77 @@ function PortalLoginPage({ config, onSubmit, onBack }) {
               <Icon size={22} />
             </div>
             <span className={`eyebrow eyebrow-${config.accent}`}>{config.portalTitle.toUpperCase()}</span>
-            <h2>{config.loginHeading}</h2>
-            <p className="muted">{config.loginSubtitle}</p>
+            <h2>{mode === 'signup' ? 'Create Student Account' : config.loginHeading}</h2>
+            <p className="muted">
+              {mode === 'signup'
+                ? 'Register your individual JCET Student account with Supabase Authentication.'
+                : config.loginSubtitle}
+            </p>
 
-            <label htmlFor={`identifier-${config.key}`}>{config.identifierLabel}</label>
+            {mode === 'signup' && canSelfRegister && (
+              <>
+                <label htmlFor={`name-${config.key}`}>Full Name</label>
+                <input
+                  id={`name-${config.key}`}
+                  type="text"
+                  value={fullName}
+                  onChange={e => setFullName(e.target.value)}
+                  placeholder="Enter your full name"
+                />
+                <div className="form-row" style={{ marginTop: 10 }}>
+                  <label className="field" style={{ marginBottom: 0 }}>
+                    <span>USN</span>
+                    <input value={usn} onChange={e => setUsn(e.target.value)} placeholder="1ST24EC010" />
+                  </label>
+                  <label className="field" style={{ marginBottom: 0 }}>
+                    <span>Department</span>
+                    <select value={department} onChange={e => setDepartment(e.target.value)}>
+                      <option value="Electronics">Electronics</option>
+                      <option value="Computer Science">Computer Science</option>
+                      <option value="Mechanical">Mechanical</option>
+                      <option value="Civil">Civil</option>
+                      <option value="Electrical">Electrical</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="form-row" style={{ marginTop: 10 }}>
+                  <label className="field" style={{ marginBottom: 0 }}>
+                    <span>Semester</span>
+                    <select value={semester} onChange={e => setSemester(e.target.value)}>
+                      {['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4', 'Semester 5', 'Semester 6', 'Semester 7', 'Semester 8'].map(s => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field" style={{ marginBottom: 0 }}>
+                    <span>Section</span>
+                    <input value={section} onChange={e => setSection(e.target.value)} placeholder="A" maxLength={8} />
+                  </label>
+                </div>
+                <label htmlFor={`batch-${config.key}`} style={{ marginTop: 10 }}>Batch / Class Code</label>
+                <input
+                  id={`batch-${config.key}`}
+                  type="text"
+                  value={batch}
+                  onChange={e => setBatch(e.target.value)}
+                  placeholder="ECE-A"
+                />
+              </>
+            )}
+
+            <label htmlFor={`identifier-${config.key}`}>
+              {mode === 'signup' ? 'Student Email Address' : config.identifierLabel}
+            </label>
             <input
               id={`identifier-${config.key}`}
-              type={config.identifierType === 'emailOnly' ? 'email' : 'text'}
+              type={config.identifierType === 'emailOnly' || mode === 'signup' ? 'email' : 'text'}
               value={identifier}
               onChange={(e) => {
                 setIdentifier(e.target.value);
                 if (error) setError('');
                 if (fieldError === 'identifier') setFieldError('');
               }}
-              placeholder={config.identifierPlaceholder}
+              placeholder={mode === 'signup' ? 'name@jcet.edu' : config.identifierPlaceholder}
               autoComplete="username"
               className={fieldError === 'identifier' ? 'input-invalid' : ''}
             />
@@ -5489,7 +6131,7 @@ function PortalLoginPage({ config, onSubmit, onBack }) {
                   if (fieldError === 'password') setFieldError('');
                 }}
                 placeholder="Enter your password"
-                autoComplete="current-password"
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 className={fieldError === 'password' ? 'input-invalid' : ''}
               />
               <button
@@ -5503,54 +6145,82 @@ function PortalLoginPage({ config, onSubmit, onBack }) {
               </button>
             </div>
 
-            <div className="login-options">
-              <label className="remember">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                />
-                Remember me
-              </label>
-              <a
-                href="#help"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setError('Please contact your JCET administrator to reset your password.');
-                }}
-              >
-                Forgot password?
-              </a>
-            </div>
+            {mode === 'login' && (
+              <div className="login-options">
+                <label className="remember">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                  />
+                  Remember me
+                </label>
+                <a
+                  href="#reset-password"
+                  onClick={handleForgotPassword}
+                  aria-disabled={resetting}
+                >
+                  {resetting ? 'Sending...' : 'Forgot password?'}
+                </a>
+              </div>
+            )}
+
+            {notice && (
+              <div className="success-banner" role="status" style={{ marginTop: 12 }}>
+                <CheckCircle2 size={14} />
+                <span>{notice}</span>
+              </div>
+            )}
 
             {error && (
-              <div className="error" role="alert">
+              <div className="error" role="alert" style={{ marginTop: 12 }}>
                 <AlertTriangle size={14} />
                 <span>{error}</span>
               </div>
             )}
 
-            <button type="submit" className={`primary-btn login-submit submit-${config.accent}`}>
-              <span>Login</span>
+            <button type="submit" disabled={submitting} className={`primary-btn login-submit submit-${config.accent}`} style={{ marginTop: 12 }}>
+              <span>{submitting ? 'Please wait...' : mode === 'signup' ? 'Create Student Account' : 'Login'}</span>
               <ArrowUpRight size={17} />
             </button>
 
-            <div className={`demo-box demo-${config.accent}`}>
-              <div className="demo-box-head">
-                <b>{config.demoLabel}</b>
-                <button type="button" className="demo-fill-btn" onClick={fillDemo}>
-                  Use demo
+            {canSelfRegister && supabaseConfigured && (
+              <div style={{ textAlign: 'center', marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="text-btn"
+                  style={{ margin: '0 auto' }}
+                  onClick={() => {
+                    setMode(m => (m === 'login' ? 'signup' : 'login'));
+                    setError('');
+                    setNotice('');
+                  }}
+                >
+                  {mode === 'login' ? 'New student? Create account' : 'Already registered? Back to login'}
                 </button>
               </div>
-              <small>Email: <code>{config.demoPrimary}</code></small>
-              {config.demoAltId && <small>ID / USN: <code>{config.demoAltId}</code></small>}
-              <small>Password: <code>{config.demoPassword}</code></small>
-            </div>
+            )}
+
+            {config.key === 'faculty' && (
+              <div style={{ textAlign: 'center', marginTop: 12 }}>
+                <small style={{ color: '#64748b', fontSize: 10 }}>
+                  Faculty accounts are created and invited by your JCET Administrator.
+                </small>
+              </div>
+            )}
+
+            {config.key === 'admin' && (
+              <div style={{ textAlign: 'center', marginTop: 12 }}>
+                <small style={{ color: '#64748b', fontSize: 10 }}>
+                  Admin registration is restricted. Admin roles are provisioned directly in PostgreSQL.
+                </small>
+              </div>
+            )}
           </form>
         </div>
 
         <div className="login-help">
-          <Lock size={12} /> Demo authentication · Strict role-based portal enforcement
+          <Lock size={12} /> {supabaseConfigured ? 'Supabase Auth + Role-Verified Sessions' : 'Configure Supabase environment variables to sign in'}
         </div>
       </div>
     </div>
@@ -6013,34 +6683,239 @@ function Builder({ events, generate, conflicts, setActive }) {
   );
 }
 
-function People({ people, query, onAdd, onDelete }) {
+function PasswordResetModal({ onSubmit, onClose }) {
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (!newPassword || newPassword.length < 6) {
+      setError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await onSubmit(newPassword);
+      if (!res?.ok) setError(res?.error || 'Failed updating password.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop">
+      <form className="modal" onSubmit={handleSubmit}>
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">ACCOUNT RECOVERY</span>
+            <h2>Set a New Password</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X /></button>
+        </div>
+        <Field label="New Password">
+          <div className="password-field">
+            <input
+              type={showPwd ? 'text' : 'password'}
+              required
+              minLength={6}
+              value={newPassword}
+              onChange={e => setNewPassword(e.target.value)}
+              placeholder="Minimum 6 characters"
+              autoComplete="new-password"
+            />
+            <button type="button" className="password-toggle" onClick={() => setShowPwd(s => !s)}>
+              {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+        </Field>
+        <Field label="Confirm New Password">
+          <input
+            type={showPwd ? 'text' : 'password'}
+            required
+            minLength={6}
+            value={confirmPassword}
+            onChange={e => setConfirmPassword(e.target.value)}
+            placeholder="Re-enter new password"
+            autoComplete="new-password"
+          />
+        </Field>
+        {error && (
+          <div className="error" role="alert" style={{ marginTop: 8 }}>
+            <AlertTriangle size={14} />
+            <span>{error}</span>
+          </div>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button className="primary-btn" type="submit" disabled={submitting}>
+            <Save size={15} /> {submitting ? 'Updating...' : 'Update Password'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function People({
+  people,
+  profiles = [],
+  facultyInvitations = [],
+  currentAdminEmail = '',
+  query,
+  onAdd,
+  onDelete,
+  onProvisionAccount,
+  onToggleProfileStatus,
+  onSendResetEmail
+}) {
   const [filter, setFilter] = useState('All');
-  const shown = people.filter(p => (filter === 'All' || p.type === filter) && `${p.name} ${p.email} ${p.department}`.toLowerCase().includes(query.toLowerCase()));
+  const [showProvision, setShowProvision] = useState(false);
+
+  const shownDirectory = people.filter(
+    p => (filter === 'All' || p.type === filter) && `${p.name} ${p.email} ${p.department} ${p.facultyId || ''}`.toLowerCase().includes(query.toLowerCase())
+  );
+  const shownProfiles = profiles.filter(
+    p => (filter === 'All' || p.role === filter) && `${p.name} ${p.email} ${p.department} ${p.usn || ''} ${p.facultyId || ''}`.toLowerCase().includes(query.toLowerCase())
+  );
+
   return (
     <>
       <PageHeading
-        eyebrow="INSTITUTION DIRECTORY"
-        title="People"
-        description="Manage faculty and student records in one place."
-        action={<button className="primary-btn" onClick={onAdd}><Plus size={16} /> Add person</button>}
+        eyebrow="INSTITUTION DIRECTORY & AUTH ACCOUNTS"
+        title="People & User Accounts"
+        description="Manage faculty invitations, student Supabase Auth accounts, and directory records."
+        action={
+          <div className="table-actions">
+            {onProvisionAccount && (
+              <button type="button" className="primary-btn" onClick={() => setShowProvision(true)}>
+                <UserCheck size={16} /> Create Faculty / Student Account
+              </button>
+            )}
+            <button type="button" className="outline-btn" onClick={onAdd}><Plus size={16} /> Add directory entry</button>
+          </div>
+        }
       />
+
       <div className="toolbar">
         <div className="tabs">
-          {['All', 'Faculty', 'Student'].map(f => (
+          {['All', 'Faculty', 'Student', 'Admin'].map(f => (
             <button className={filter === f ? 'active' : ''} onClick={() => setFilter(f)} key={f}>{f}</button>
           ))}
         </div>
-        <span className="soft-badge">{shown.length} records</span>
+        <span className="soft-badge">{shownProfiles.length} auth accounts · {shownDirectory.length} directory rows</span>
       </div>
+
+      <div className="panel table-panel" style={{ marginBottom: 18 }}>
+        <div className="panel-head">
+          <div>
+            <h3>Authenticated Supabase Profiles</h3>
+            <p>Live accounts backed by <code>public.profiles</code> and Supabase Auth UUIDs.</p>
+          </div>
+        </div>
+        {shownProfiles.length === 0 ? (
+          <div className="empty-state-inline">
+            No synced profile records loaded yet. Use &ldquo;Create Faculty / Student Account&rdquo; or refresh your Supabase connection.
+          </div>
+        ) : (
+          <table>
+            <thead>
+              <tr><th>USER</th><th>EMAIL</th><th>ROLE / IDENTIFIER</th><th>DEPT / BATCH</th><th>STATUS</th><th>ACTIONS</th></tr>
+            </thead>
+            <tbody>
+              {shownProfiles.map(p => {
+                const isSelf = currentAdminEmail && p.email?.toLowerCase() === currentAdminEmail.toLowerCase();
+                return (
+                  <tr key={p.id}>
+                    <td>
+                      <div className="person-cell">
+                        <div className="mini-avatar">{p.initials || p.name?.slice(0, 2).toUpperCase()}</div>
+                        <b>{p.name}</b>
+                      </div>
+                    </td>
+                    <td>{p.email}</td>
+                    <td>
+                      {p.role}
+                      <small className="table-sub">{p.usn || p.facultyId || 'Portal user'}</small>
+                    </td>
+                    <td>
+                      {p.department || 'JCET'}
+                      {(p.batch || p.section || p.semester) && (
+                        <small className="table-sub">
+                          {[p.semester, p.batch || (p.section ? `Sec ${p.section}` : '')].filter(Boolean).join(' · ')}
+                        </small>
+                      )}
+                    </td>
+                    <td><span className="status"><i />{p.status || 'Active'}</span></td>
+                    <td>
+                      <div className="table-actions">
+                        {onSendResetEmail && (
+                          <button type="button" className="outline-btn" onClick={() => onSendResetEmail(p)}>
+                            Reset Pwd
+                          </button>
+                        )}
+                        {onToggleProfileStatus && !isSelf && (
+                          <button type="button" className="outline-btn" onClick={() => onToggleProfileStatus(p)}>
+                            {String(p.status || 'Active') === 'Active' ? 'Deactivate' : 'Activate'}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {facultyInvitations.length > 0 && (
+        <div className="panel table-panel" style={{ marginBottom: 18 }}>
+          <div className="panel-head">
+            <div>
+              <h3>Faculty Account Invitations</h3>
+              <p>Admin-authorized Faculty IDs eligible to receive the Faculty role in Supabase Auth.</p>
+            </div>
+          </div>
+          <table>
+            <thead><tr><th>FACULTY</th><th>EMAIL</th><th>FACULTY ID</th><th>DEPARTMENT</th><th>STATUS</th></tr></thead>
+            <tbody>
+              {facultyInvitations.map(inv => (
+                <tr key={inv.id || inv.email}>
+                  <td><b>{inv.full_name}</b></td>
+                  <td>{inv.email}</td>
+                  <td><code>{inv.faculty_id}</code></td>
+                  <td>{inv.department}</td>
+                  <td><span className="soft-badge">{inv.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <div className="panel table-panel">
+        <div className="panel-head">
+          <div>
+            <h3>Institution Directory</h3>
+            <p>Faculty and student roster records used across timetable &amp; examination modules.</p>
+          </div>
+        </div>
         <table>
           <thead><tr><th>NAME</th><th>EMAIL</th><th>ROLE / DEPARTMENT</th><th>STATUS</th><th></th></tr></thead>
           <tbody>
-            {shown.map(p => (
+            {shownDirectory.map(p => (
               <tr key={p.id}>
                 <td><div className="person-cell"><div className="mini-avatar">{p.name.split(' ').map(x => x[0]).slice(0, 2).join('')}</div><b>{p.name}</b></div></td>
                 <td>{p.email}</td>
-                <td>{p.type}<small className="table-sub">{p.department}</small></td>
+                <td>{p.type}<small className="table-sub">{[p.department, p.facultyId].filter(Boolean).join(' · ')}</small></td>
                 <td><span className="status"><i />{p.status}</span></td>
                 <td><button className="icon-btn tiny" onClick={() => onDelete(p.id)} title="Delete"><Trash2 size={15} /></button></td>
               </tr>
@@ -6048,7 +6923,128 @@ function People({ people, query, onAdd, onDelete }) {
           </tbody>
         </table>
       </div>
+
+      {showProvision && onProvisionAccount && (
+        <ProvisionAccountModal
+          onClose={() => setShowProvision(false)}
+          onSubmit={onProvisionAccount}
+        />
+      )}
     </>
+  );
+}
+
+function ProvisionAccountModal({ onClose, onSubmit }) {
+  const [accountRole, setAccountRole] = useState('Faculty');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [department, setDepartment] = useState('Electronics');
+  const [codeId, setCodeId] = useState('');
+  const [semester, setSemester] = useState('Semester 3');
+  const [section, setSection] = useState('A');
+  const [batch, setBatch] = useState('ECE-A');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await onSubmit({
+        accountRole,
+        fullName,
+        email,
+        password,
+        department,
+        codeId,
+        semester,
+        section,
+        batch
+      });
+      if (!res?.ok) {
+        setError(res?.error || 'Unable to provision Supabase account.');
+      } else {
+        onClose();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" onSubmit={handleSubmit} onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <span className="eyebrow">ADMIN ACCOUNT PROVISIONING</span>
+            <h2>Create Faculty or Student Account</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose}><X /></button>
+        </div>
+        <div className="form-row">
+          <Field label="Account Role">
+            <select value={accountRole} onChange={e => setAccountRole(e.target.value)}>
+              <option value="Faculty">Faculty</option>
+              <option value="Student">Student</option>
+            </select>
+          </Field>
+          <Field label="Department">
+            <select value={department} onChange={e => setDepartment(e.target.value)}>
+              <option value="Electronics">Electronics</option>
+              <option value="Computer Science">Computer Science</option>
+              <option value="Mechanical">Mechanical</option>
+              <option value="Civil">Civil</option>
+              <option value="Electrical">Electrical</option>
+            </select>
+          </Field>
+        </div>
+        <Field label="Full Name">
+          <input required value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Dr. Ramesh Kulkarni" />
+        </Field>
+        <div className="form-row">
+          <Field label="Institutional Email">
+            <input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@jcet.edu" />
+          </Field>
+          <Field label={accountRole === 'Faculty' ? 'Faculty ID' : 'Student USN'}>
+            <input required value={codeId} onChange={e => setCodeId(e.target.value)} placeholder={accountRole === 'Faculty' ? 'FAC105' : '1ST24EC025'} />
+          </Field>
+        </div>
+        {accountRole === 'Student' && (
+          <div className="form-row">
+            <Field label="Semester">
+              <select value={semester} onChange={e => setSemester(e.target.value)}>
+                {['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4', 'Semester 5', 'Semester 6', 'Semester 7', 'Semester 8'].map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Section">
+              <input required value={section} onChange={e => setSection(e.target.value)} placeholder="A" maxLength={8} />
+            </Field>
+            <Field label="Batch">
+              <input required value={batch} onChange={e => setBatch(e.target.value)} placeholder="ECE-A" />
+            </Field>
+          </div>
+        )}
+        <Field label="Temporary Password">
+          <input required type="password" minLength={6} value={password} onChange={e => setPassword(e.target.value)} placeholder="Minimum 6 characters" autoComplete="new-password" />
+        </Field>
+        {error && (
+          <div className="error" role="alert" style={{ marginTop: 8 }}>
+            <AlertTriangle size={14} />
+            <span>{error}</span>
+          </div>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+          <button className="primary-btn" type="submit" disabled={submitting}>
+            <UserCheck size={15} /> {submitting ? 'Creating Account...' : `Provision ${accountRole} Account`}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -6116,13 +7112,14 @@ function Classrooms() {
   );
 }
 
-function Reports({ events, conflicts }) {
+function Reports({ events, conflicts, dbStatus, user, onRefreshDb, onMigrateToSupabase }) {
+  const tableEntries = Object.entries(dbStatus?.tablesStatus || {});
   return (
     <>
       <PageHeading
         eyebrow="ANALYTICS & INSIGHTS"
         title="Reports"
-        description="Understand how your academic schedule is being used."
+        description="Understand how your academic schedule is being used and monitor Supabase integration."
         action={<button className="outline-btn" onClick={() => window.print()}><Download size={15} /> Export report</button>}
       />
       <div className="stat-grid">
@@ -6154,6 +7151,76 @@ function Reports({ events, conflicts }) {
           <div className="validation-row"><CheckCircle2 /><div><b>Time slot coverage</b><small>Sessions have a time</small></div><span>Passed</span></div>
         </div>
       </div>
+
+      {dbStatus && (
+        <div className="panel" style={{ marginTop: 18 }}>
+          <div className="panel-head">
+            <div>
+              <h3>Supabase Database Integration &amp; Safe Migration</h3>
+              <p>
+                Environment: {dbStatus.configured ? 'VITE_SUPABASE_URL & VITE_SUPABASE_PUBLISHABLE_KEY loaded' : 'Missing env variables'} · Session: {user?.authProvider === 'supabase' ? 'Supabase Auth' : 'Unverified'}
+              </p>
+            </div>
+            <div className="table-actions">
+              {onRefreshDb && (
+                <button type="button" className="outline-btn" disabled={dbStatus.loading} onClick={onRefreshDb}>
+                  {dbStatus.loading ? 'Refreshing...' : 'Refresh DB Status'}
+                </button>
+              )}
+              {onMigrateToSupabase && (
+                <button
+                  type="button"
+                  className="primary-btn"
+                  disabled={dbStatus.migrating}
+                  onClick={onMigrateToSupabase}
+                >
+                  <Database size={14} /> {dbStatus.migrating ? 'Migrating...' : 'Migrate Local Data to Supabase'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {dbStatus.error && (
+            <div className="error" role="alert" style={{ marginBottom: 12 }}>
+              <AlertTriangle size={14} />
+              <span>{dbStatus.error}</span>
+            </div>
+          )}
+
+          {tableEntries.length === 0 ? (
+            <div className="empty-state-inline">
+              Sign in with a Supabase Auth Admin account and click &ldquo;Refresh DB Status&rdquo; after running <code>supabase/migrations/001_smarttime_schema.sql</code> and <code>002_rls_policies.sql</code> to verify live table read/write status. Existing localStorage records remain untouched.
+            </div>
+          ) : (
+            <div className="att-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>MODULE TABLE</th>
+                    <th>CONNECTION STATUS</th>
+                    <th>ROW COUNT</th>
+                    <th>NOTES</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tableEntries.map(([name, info]) => (
+                    <tr key={name}>
+                      <td><code>{name}</code></td>
+                      <td>
+                        <span className={`att-pill ${info.ok ? 'tone-green' : 'tone-red'}`}>
+                          {info.ok ? 'Connected' : info.missingTable ? 'Pending SQL Script' : 'Error'}
+                        </span>
+                      </td>
+                      <td><b>{info.count}</b></td>
+                      <td><small>{info.error || 'RLS & CRUD ready'}</small></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }
